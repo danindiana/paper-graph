@@ -85,6 +85,14 @@ Since `@cosmos.gl/graph` has no native double-click event, the frontend detects 
 ### 10. Session Archiving
 Semantic search + a knowledge graph over a folder of dated session logs (originally built here as `session_archive/`, sharing this repo's Neo4j graph) has been extracted into its own standalone, containerized project: **[`sessionarchive`](https://github.com/danindiana/sessionarchive)**. It bundles its own Neo4j (trading the automatic `Concept` cross-linking with this repo's papers for full portability), packages `ingest`/`query`/`label` as one Docker image with a single CLI, and includes `--like SLUG` ("more like this" similarity) and `--rerank` (relevance-probe re-ranking, a pattern ported from the sibling `militia-classifier` project). See that repo for setup, usage, and architecture docs.
 
+### 11. Neo4j Sync Decoupling
+`neo4j_viz/neo4j_importer.py` used to do per-paper node MERGE and corpus-wide relationship inference in one subprocess call sharing a single 120s timeout. At this corpus's size the relationship pass alone measured 141s for a 129-paper batch, so every periodic sync was failing. The two are now decoupled onto independent threads, locks, cadences, and timeouts (`--mode nodes` every 5 min / 90s budget; `--mode relationships` every 30 min / 900s budget), linked by a `Paper.relationships_synced` flag. See `docs/ARCHITECTURE.md` → "Neo4j Sync" for the full writeup.
+![Neo4j sync decoupling](docs/diagrams/13_neo4j_sync_decoupling.png)
+
+### 12. Paper Node Identity Fix
+Paper nodes were merged on filename (`MERGE (p:Paper {name: $name})`), so two different papers sharing a generic scraped name (`document.pdf`, `main.pdf`, `thesis.pdf`, …) collided onto one node, each sync overwriting the last — found in 100 filenames (231 of 32,115 papers). The merge key is now `paper_hash` (content SHA-256), matching the SQLite identity; the fix is self-healing, with no backfill script needed.
+![Paper node identity fix](docs/diagrams/14_paper_identity_hash_vs_name.png)
+
 ---
 
 ## VRAM Residency & Swap Optimization

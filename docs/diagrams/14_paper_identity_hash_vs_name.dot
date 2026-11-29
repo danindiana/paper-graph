@@ -1,0 +1,43 @@
+digraph paper_identity_fix {
+  graph [bgcolor="black" rankdir=LR fontname="Courier New"
+         label="Paper Node Identity — MERGE key changed from filename to content hash (2026-11-29)"
+         labelloc=t fontcolor="#00FF41" fontsize=16 pad=0.5];
+  node  [style=filled fillcolor="#0a0a0a" fontname="Courier New"
+         fontsize=11 penwidth=2.0];
+  edge  [fontname="Courier New" fontsize=10 penwidth=2.0];
+
+  subgraph cluster_before {
+    label="BEFORE — MERGE (p:Paper {name: $name})"; fontcolor="#FF3333"; color="#FF3333"; style=dashed;
+    b_p1 [label="document.pdf\n(quantumdots/, hash eb555a06)"   color="#FF3333" fontcolor="#FF3333" shape=note];
+    b_p2 [label="document.pdf\n(NLP/, hash 5473ed42)"           color="#FF3333" fontcolor="#FF3333" shape=note];
+    b_p3 [label="document.pdf\n(...7 more sources)"             color="#FF3333" fontcolor="#FF3333" shape=note];
+    b_node [label="ONE Paper node\nname = \"document.pdf\"\nlast sync wins —\nprior concepts/summary\nsilently overwritten" color="#FF0000" fontcolor="#FF0000" shape=cylinder penwidth=3.0];
+    b_p1 -> b_node [color="#FF3333" label="sync #1"];
+    b_p2 -> b_node [color="#FF3333" label="sync #2\noverwrites #1"];
+    b_p3 -> b_node [color="#FF3333" label="sync #3..10\neach overwrites prior"];
+    b_note [label="100 colliding filenames found\n(231 of 32,115 SQLite rows, ~0.7%)\n'document.pdf' alone: 10 distinct\npapers collapsed to 1 node" color="#FFFF00" fontcolor="#FFFF00" shape=plaintext];
+    b_node -> b_note [style=invis];
+  }
+
+  subgraph cluster_after {
+    label="AFTER — MERGE (p:Paper {paper_hash: $paper_hash})"; fontcolor="#7FFF00"; color="#7FFF00"; style=dashed;
+    a_p1 [label="document.pdf\n(quantumdots/, hash eb555a06)" color="#7FFF00" fontcolor="#7FFF00" shape=note];
+    a_p2 [label="document.pdf\n(NLP/, hash 5473ed42)"         color="#7FFF00" fontcolor="#7FFF00" shape=note];
+    a_p3 [label="document.pdf\n(...7 more sources)"           color="#7FFF00" fontcolor="#7FFF00" shape=note];
+    a_n1 [label="Paper node\npaper_hash=eb555a06\nname=\"document.pdf\""  color="#00FFFF" fontcolor="#00FFFF" shape=cylinder];
+    a_n2 [label="Paper node\npaper_hash=5473ed42\nname=\"document.pdf\""  color="#00FFFF" fontcolor="#00FFFF" shape=cylinder];
+    a_n3 [label="8 more distinct\nPaper nodes\n(same name,\ndifferent hash)" color="#00FFFF" fontcolor="#00FFFF" shape=cylinder];
+    a_p1 -> a_n1 [color="#7FFF00"];
+    a_p2 -> a_n2 [color="#7FFF00"];
+    a_p3 -> a_n3 [color="#7FFF00"];
+    a_note [label="Self-healing: next sync after this fix\nre-created all 10 as distinct nodes —\nverified live, no backfill script needed" color="#00FF41" fontcolor="#00FF41" shape=plaintext];
+    a_n1 -> a_note [style=invis];
+  }
+
+  subgraph cluster_caveat {
+    label="Known pre-existing issue NOT fixed by this change"; fontcolor="#FF9900"; color="#FF9900"; style=dashed;
+    caveat [label="945 paper_hash values already span >1 node\n(1,913 nodes) — legacy of renaming a PDF\nafter its first name-keyed sync.\nNo UNIQUE constraint on paper_hash yet\n(would refuse to install over this data).\nIndex-only for now; coalescing these\nduplicate nodes is a separate follow-up." color="#FF9900" fontcolor="#FF9900" shape=box];
+  }
+
+  b_node -> caveat [style=dotted color="#FF9900" label="same root cause,\ndifferent direction"];
+}

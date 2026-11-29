@@ -78,7 +78,12 @@ SORT_PROBE_BUDGET_SECONDS = 5.0
 # GRACEFUL SHUTDOWN
 # ══════════════════════════════════════════════════════════════════════════════
 _shutdown = threading.Event()
-_sync_lock = threading.Lock()
+# Separate locks so the fast node-sync and slow relationship-sync never block
+# each other — a 900s relationship pass holding one shared lock would silently
+# starve node syncing (and thus new-paper visibility in the graph) for its
+# entire duration.
+_node_sync_lock = threading.Lock()
+_relationship_sync_lock = threading.Lock()
 
 
 
@@ -1348,9 +1353,21 @@ def _print_dashboard_status():
     print(f"  Dashboards: webgl.html {webgl_state}  |  CosmosGL {cosmos_state}")
 
 
-def _sync_to_neo4j(db_path: Optional[str] = None):
-    """Checks if Neo4j is listening on Port 7687 and runs the importer script to auto-sync."""
-    if not _sync_lock.acquire(blocking=False):
+def _run_neo4j_importer(mode: str, lock: threading.Lock, timeout: int, db_path: Optional[str] = None) -> None:
+    """Checks if Neo4j is listening on port 7687 and runs neo4j_importer.py in the given mode.
+
+    `mode="nodes"` merges Paper/Concept/Theorem/Algorithm/CodeSnippet/Diagram nodes only — fast,
+    index-backed, safe on a tight budget. `mode="relationships"` runs only the cross-link
+    inference pass, scoped to whatever Neo4j has flagged `relationships_synced=false`.
+
+    These two modes are decoupled onto separate locks/cadences/timeouts (see
+    _periodic_node_sync_worker / _periodic_relationship_sync_worker) because the relationship
+    pass does an unindexed CONTAINS scan that, at this corpus's size (tens of thousands of
+    papers/concepts), reliably takes well past a minute on its own — sharing one 120s budget
+    between both meant every sync attempt timed out before the relationship pass ever got a
+    chance to run. See docs/ARCHITECTURE.md -> "Neo4j Sync" for the full incident.
+    """
+    if not lock.acquire(blocking=False):
         return
     try:
         import socket
@@ -1358,8 +1375,9 @@ def _sync_to_neo4j(db_path: Optional[str] = None):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.settimeout(0.5)
             if s.connect_ex(('localhost', 7687)) == 0:
-                print("\n  🔄 Syncing processed results to Neo4j graph database...")
-                cmd = [sys.executable, "neo4j_viz/neo4j_importer.py"]
+                label = "node" if mode == "nodes" else "relationship"
+                print(f"\n  🔄 Syncing {label} data to Neo4j graph database...")
+                cmd = [sys.executable, "neo4j_viz/neo4j_importer.py", "--mode", mode]
                 if db_path:
                     cmd.append(db_path)
                 try:
@@ -1367,24 +1385,24 @@ def _sync_to_neo4j(db_path: Optional[str] = None):
                         cmd,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        timeout=120,
+                        timeout=timeout,
                     )
-                    print("  ✅ Neo4j database sync complete!")
+                    print(f"  ✅ Neo4j {label} sync complete!")
                 except subprocess.TimeoutExpired:
                     # A pooled bolt connection Neo4j closed server-side (idle timeout)
                     # can leave the importer blocked on a dead socket read with no
                     # bound — subprocess.run has no default timeout, so this used to
                     # hang the whole pipeline forever. Kill it and let the next
                     # periodic sync cycle pick up the backlog instead.
-                    print("  ⚠️  Neo4j sync timed out after 120s (stale connection?) — skipped, will retry next cycle")
+                    print(f"  ⚠️  Neo4j {label} sync timed out after {timeout}s — skipped, will retry next cycle")
     except Exception:
         pass
     finally:
-        _sync_lock.release()
+        lock.release()
 
 
-def _periodic_sync_worker(db_path: Optional[str] = None, interval: int = 300):
-    """Background thread worker to periodically trigger database synchronization."""
+def _periodic_node_sync_worker(db_path: Optional[str] = None, interval: int = 300):
+    """Background thread: fast Paper/Concept/etc. node MERGE, every 5 minutes."""
     # Sleep 15 seconds initially to let the first paper get some processing headstart
     for _ in range(15):
         if _shutdown.is_set():
@@ -1392,9 +1410,27 @@ def _periodic_sync_worker(db_path: Optional[str] = None, interval: int = 300):
         time.sleep(1)
 
     while not _shutdown.is_set():
-        _sync_to_neo4j(db_path)
-        
+        _run_neo4j_importer("nodes", _node_sync_lock, timeout=90, db_path=db_path)
+
         # Non-blocking sleep responsive to shutdown event
+        for _ in range(interval):
+            if _shutdown.is_set():
+                break
+            time.sleep(1)
+
+
+def _periodic_relationship_sync_worker(db_path: Optional[str] = None, interval: int = 1800):
+    """Background thread: the expensive cross-link inference pass, decoupled onto its own
+    30-minute cadence with a much longer timeout. See _run_neo4j_importer's docstring."""
+    # Sleep a minute initially so the first node-sync cycle has something to hand off.
+    for _ in range(60):
+        if _shutdown.is_set():
+            return
+        time.sleep(1)
+
+    while not _shutdown.is_set():
+        _run_neo4j_importer("relationships", _relationship_sync_lock, timeout=900, db_path=db_path)
+
         for _ in range(interval):
             if _shutdown.is_set():
                 break
@@ -1810,13 +1846,20 @@ def main():
         ocr_max_pages = args.ocr_max_pages or None,  # 0 → unlimited
     )
 
-    # ── Spawn periodic database sync background thread ───────────────────────
-    sync_thread = threading.Thread(
-        target=_periodic_sync_worker,
-        args=(str(db_path), 300),  # sync every 5 minutes / 300 seconds
+    # ── Spawn periodic database sync background threads ──────────────────────
+    node_sync_thread = threading.Thread(
+        target=_periodic_node_sync_worker,
+        args=(str(db_path), 300),  # fast node MERGE every 5 minutes / 300 seconds
         daemon=True
     )
-    sync_thread.start()
+    node_sync_thread.start()
+
+    relationship_sync_thread = threading.Thread(
+        target=_periodic_relationship_sync_worker,
+        args=(str(db_path), 1800),  # slow relationship inference every 30 minutes
+        daemon=True
+    )
+    relationship_sync_thread.start()
 
     # ── Process ────────────────────────────────────────────────────────────
     errors: List[str] = []
@@ -1865,8 +1908,12 @@ def main():
                     print("  🔄  Timeout detected — restarting Ollama to unblock next paper …")
                     _ollama_restart_service()
 
-    # Auto-sync results to Neo4j Graph DB if it is running
-    _sync_to_neo4j(str(db_path))
+    # Auto-sync results to Neo4j Graph DB if it is running — final node sync
+    # followed by a final relationship pass so the graph is fully consistent
+    # when the whole corpus run ends, even though the two run on different
+    # cadences while the pipeline is active.
+    _run_neo4j_importer("nodes", _node_sync_lock, timeout=120, db_path=str(db_path))
+    _run_neo4j_importer("relationships", _relationship_sync_lock, timeout=900, db_path=str(db_path))
 
     # ── Summary ────────────────────────────────────────────────────────────
     print(f"\n{'═'*64}")

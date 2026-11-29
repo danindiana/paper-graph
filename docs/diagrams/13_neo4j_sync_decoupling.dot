@@ -1,0 +1,51 @@
+digraph neo4j_sync_decoupling {
+  graph [bgcolor="black" rankdir=TB fontname="Courier New"
+         label="Neo4j Sync — before/after decoupling node MERGE from relationship inference (2026-11-29)"
+         labelloc=t fontcolor="#00FF41" fontsize=16 pad=0.5];
+  node  [style=filled fillcolor="#0a0a0a" fontname="Courier New"
+         fontsize=11 penwidth=2.0];
+  edge  [fontname="Courier New" fontsize=10 penwidth=2.0];
+
+  subgraph cluster_before {
+    label="BEFORE — one thread, one 120s budget, every cycle"; fontcolor="#FF3333"; color="#FF3333"; style=dashed;
+    before_timer  [label="_periodic_sync_worker()\nevery 300s"           color="#FF3333" fontcolor="#FF3333" shape=box];
+    before_nodes  [label="Step 1-6: MERGE\nPaper/Concept/... nodes\n(fast, index-backed)" color="#FF3333" fontcolor="#FF3333" shape=component];
+    before_rel    [label="Step 7: relationship inference\n(unindexed CONTAINS scan,\nO(touched x all))"  color="#FF3333" fontcolor="#FF3333" shape=component];
+    before_budget [label="subprocess.run(timeout=120)\nshared by BOTH steps"    color="#FF3333" fontcolor="#FF3333" shape=diamond];
+    before_fail   [label="killed mid-relationship-scan every cycle\nat this corpus size\n(measured: 129 papers -> 141s)" color="#FF0000" fontcolor="#FF0000" shape=octagon penwidth=3.0];
+
+    before_timer -> before_nodes -> before_rel -> before_budget -> before_fail;
+  }
+
+  fix [label="FIX: split the two steps onto their own cadence + budget" color="#FFFF00" fontcolor="#FFFF00" shape=plaintext];
+  before_fail -> fix [color="#FFFF00" style=bold];
+
+  subgraph cluster_after {
+    label="AFTER — two independent threads, two locks, two budgets"; fontcolor="#7FFF00"; color="#7FFF00"; style=dashed;
+
+    subgraph cluster_after_node {
+      label="fast path"; fontcolor="#7FFF00"; color="#7FFF00"; style=dotted;
+      after_node_timer [label="_periodic_node_sync_worker()\nevery 300s"       color="#7FFF00" fontcolor="#7FFF00" shape=box];
+      after_node_lock  [label="_node_sync_lock"                                color="#7FFF00" fontcolor="#7FFF00" shape=diamond];
+      after_node_run   [label="neo4j_importer.py --mode nodes\ntimeout=90s\n(measured: 129 papers -> ~20s)" color="#7FFF00" fontcolor="#7FFF00" shape=component];
+      after_node_timer -> after_node_lock -> after_node_run;
+    }
+
+    after_flag [label="Paper.relationships_synced = false\n(stamped on every touched node)" color="#00FFFF" fontcolor="#00FFFF" shape=note];
+    after_node_run -> after_flag;
+
+    subgraph cluster_after_rel {
+      label="slow path"; fontcolor="#FF6600"; color="#FF6600"; style=dotted;
+      after_rel_timer [label="_periodic_relationship_sync_worker()\nevery 1800s (30 min)" color="#FF6600" fontcolor="#FF6600" shape=box];
+      after_rel_lock  [label="_relationship_sync_lock"                          color="#FF6600" fontcolor="#FF6600" shape=diamond];
+      after_rel_run   [label="neo4j_importer.py --mode relationships\ntimeout=900s\n(measured: 129 papers -> 141s, fits easily)" color="#FF6600" fontcolor="#FF6600" shape=component];
+      after_rel_timer -> after_rel_lock -> after_rel_run;
+    }
+
+    after_clear [label="Paper.relationships_synced = true\n(cleared once linked)" color="#00FFFF" fontcolor="#00FFFF" shape=note];
+    after_flag -> after_rel_run [label="pending set = WHERE\nrelationships_synced=false" color="#00FFFF" fontcolor="#00FFFF" style=dashed];
+    after_rel_run -> after_clear;
+  }
+
+  fix -> after_node_timer [color="#FFFF00" style=bold];
+}

@@ -234,7 +234,7 @@ file trees.
 
 ### Purpose
 
-The Neo4j database is the persistent backing store for the Lobster Graph knowledge graph. `neo4j_importer.py` continuously syncs processed dossier metadata into Neo4j as papers finish (every 300 seconds), building a typed graph of papers, concepts, theorems, algorithms, and cross-references. The optional web dashboard (`neo4j_viz/webgl.html`) queries this graph to visualize connectivity, enable interactive exploration, and export subgraph snapshots.
+The Neo4j database is the persistent backing store for the Lobster Graph knowledge graph. `neo4j_viz/neo4j_importer.py` continuously syncs processed dossier metadata from the shared `paper_store` SQLite database (`papers.db`, see "Output layout") into Neo4j, building a typed graph of papers, concepts, theorems, algorithms, and cross-references. The optional web dashboards (`neo4j_viz/webgl.html`, CosmosGL) query this graph to visualize connectivity, enable interactive exploration, and export subgraph snapshots.
 
 ### systemd Configuration
 
@@ -272,16 +272,34 @@ See `docs/sessions/2026-08-03_163916.md` ("Future Notes") for security notes on 
 
 ### Integration with Pipeline
 
-The `paper_processor_dir.py` main loop runs a background thread (`_periodic_sync_worker`, line 1237) that:
-1. Waits 15 seconds after pipeline startup (to let initial papers begin processing).
-2. Every 300 seconds, checks if Neo4j Bolt port (7687) is reachable.
-3. If reachable, calls `neo4j_importer.py` to sync the `_processed/` directory into the graph.
+`paper_proc_smrtevict.py`'s main loop runs two independent background threads against `neo4j_viz/neo4j_importer.py`, not one — see "Neo4j Sync: node MERGE vs. relationship inference" below for why this is split:
 
-This means Neo4j does not need to be pre-running; the pipeline will detect when it comes online and begin syncing. However, systemd boot-order ensures Neo4j starts before the pipeline would typically run, so data is available immediately.
+1. **`_periodic_node_sync_worker`** — every 300s, checks if Neo4j's Bolt port (7687) is reachable, and if so runs `neo4j_importer.py --mode nodes` (timeout 90s) to MERGE any paper not yet in the graph.
+2. **`_periodic_relationship_sync_worker`** — every 1800s (30 min), runs `neo4j_importer.py --mode relationships` (timeout 900s) to compute cross-link (`MENTIONS`/`REFERS_TO`/`IMPLEMENTS`) edges for whatever the node-sync pass has flagged pending.
+
+Neither thread needs Neo4j to be pre-running; each detects when it comes online and begins syncing on its own cadence. Both also run once more, in sequence, at the very end of a full corpus run (after the last PDF is processed) so the graph is fully consistent before the process exits.
+
+### Neo4j Sync: node MERGE vs. relationship inference (decoupled 2026-11-29)
+
+Two correctness/scaling bugs were found and fixed together, since both lived in `neo4j_importer.py`'s identity and sync model:
+
+**1. Timeout — one shared 120s budget for two very different costs.** The per-paper MERGE of `Paper`/`Concept`/`Theorem`/`Algorithm`/`CodeSnippet`/`Diagram` nodes is fast and fully index-backed. The subsequent cross-link inference pass (`MENTIONS`/`REFERS_TO`/`IMPLEMENTS`) is not — it matches on `toLower(x) CONTAINS toLower(y)`, which Neo4j cannot index, so even scoped to "touched" nodes it costs `O(touched × all)` against the *other* side of each comparison. At this corpus's size (~100k `Concept` nodes), that alone measured **141s for a 129-paper batch** — already past the old single 120s `subprocess.run(timeout=...)` budget shared by both steps, so **every** periodic sync was failing, not just occasionally.
+
+  Fix: split into `--mode nodes` (90s timeout, 300s cadence) and `--mode relationships` (900s timeout, 1800s cadence), tracked via a new `Paper.relationships_synced` boolean — set `false` whenever a node sync touches a paper, read back by the relationship pass to scope its pending set, set `true` once that paper's links are computed. See diagram below.
+
+**2. Identity — Paper nodes were keyed by filename, not content.** `MERGE (p:Paper {name: $name})` meant two *different* papers sharing a generic scraped filename (`document.pdf`, `main.pdf`, `thesis.pdf`, …) collapsed onto the same node, each sync silently overwriting the last one's summary/concepts. Found 100 colliding filenames (231 of 32,115 papers, ~0.7%) — `document.pdf` alone spanned 10 distinct papers landing on 1 node.
+
+  Fix: `MERGE (p:Paper {paper_hash: $paper_hash})` — `paper_hash` (the SQLite primary key, a content SHA-256) is the only identity key now; `name` is just a display property. This is self-healing: the very next sync after deploying the fix re-created all 10 `document.pdf` papers as distinct nodes with no backfill script needed, since each hash simply didn't exist yet under the new MERGE key.
+
+  **Known follow-up, not fixed by this change:** 945 `paper_hash` values already span more than one Neo4j node (1,913 nodes total) — a separate legacy effect of the *old* name-keyed MERGE whenever a PDF got renamed after its first sync (rename → new `name` → old code MERGEd a second node under the new name, orphaning the first, which kept the stale `paper_hash` property). A `UNIQUE` constraint on `paper_hash` would catch future instances of this, but can't be installed yet — Neo4j refuses to create a uniqueness constraint over data that already violates it. Only a plain (non-unique) index is in place for now; coalescing those ~1,913 nodes into ~945 canonical ones is a separate, not-yet-scheduled cleanup.
+
+![Neo4j sync decoupling — before/after](diagrams/13_neo4j_sync_decoupling.svg)
+
+![Paper node identity — hash vs. name merge key](diagrams/14_paper_identity_hash_vs_name.svg)
 
 ### Troubleshooting & History
 
-Full troubleshooting guide: see `docs/TROUBLESHOOTING.md` ("Neo4j container won't start…" and "Permission denied…" sections).
+Full troubleshooting guide: see `docs/TROUBLESHOOTING.md` ("Neo4j container won't start…", "Permission denied…", and "Neo4j sync times out…" sections).
 
 Detailed setup history, lessons learned, and future directions: see `docs/sessions/2026-08-03_163916.md`.
 

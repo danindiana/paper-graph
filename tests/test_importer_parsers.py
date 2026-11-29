@@ -231,33 +231,14 @@ class TestImporterLookupContract:
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# extract_touched_names
-# ════════════════════════════════════════════════════════════════════════════
-class TestExtractTouchedNames:
-    """extract_touched_names() feeds the touched-node sets that scope
-    main()'s relationship-inference queries. Its outputs must match the exact
-    identity keys (name/title) those queries later MERGE on, or the scoped
-    queries silently miss nodes."""
-
-    def test_collects_names_from_defs_algs_and_cpp_examples(self):
-        defs = [{"name": "Tensor"}, {"name": "Norm"}]
-        algs = [{"name": "Gradient Descent"}]
-        cpp = [{"name": "Attention"}, {"title": "FFN"}]  # exercise name/title fallback
-        concepts, algorithms, snippets = imp.extract_touched_names(defs, algs, cpp)
-        assert concepts == {"Tensor", "Norm"}
-        assert algorithms == {"Gradient Descent"}
-        assert snippets == {"Attention", "FFN"}
-
-    def test_empty_inputs_yield_empty_sets(self):
-        assert imp.extract_touched_names([], [], []) == (set(), set(), set())
-
-    def test_missing_name_keys_are_dropped_not_kept_as_empty_string(self):
-        concepts, algorithms, snippets = imp.extract_touched_names(
-            [{"definition": "no name key"}], [{}], [{}]
-        )
-        assert concepts == set()
-        assert algorithms == set()
-        assert snippets == set()
+# extract_touched_names — removed 2026-11-29 (see docs/ARCHITECTURE.md ->
+# "Neo4j Sync"). sync_relationships() now derives its touched concept/
+# algorithm/codesnippet sets with Cypher queries against whatever Neo4j has
+# flagged `relationships_synced=false`, rather than Python-side bookkeeping
+# built from one run's in-memory parsed defs/algs/cpp lists. This is strictly
+# more robust (it reflects actual DEFINES/FORMALISES/PROVIDES_CODE edges in
+# the graph, not just what happened to be parsed this run) and decouples the
+# relationship pass so it no longer needs to be handed state from sync_nodes().
 
 
 # ════════════════════════════════════════════════════════════════════════════

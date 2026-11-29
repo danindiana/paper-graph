@@ -176,6 +176,30 @@ Both are DB clears (`paper_store.clear_section()`), not file deletions — there
 
 ---
 
+## Neo4j sync times out ("stale connection?")
+
+**Symptom:** `paper_proc.log` repeats:
+```
+⚠️  Neo4j sync timed out after 120s (stale connection?) — skipped, will retry next cycle
+```
+on every cycle, never followed by a success line.
+
+**Cause:** Despite the message, this is almost never an actually-stale connection — it's the relationship-inference pass (`MENTIONS`/`REFERS_TO`/`IMPLEMENTS`) exceeding its subprocess budget. It does an unindexed `CONTAINS` substring scan on one side of each comparison, which costs `O(touched × all)` against the full `Concept`/`Paper` corpus. Past a certain corpus size (measured: 129 touched papers against ~100k `Concept` nodes took 141s), that alone no longer fits in a 120s window — so if your pipeline is on a version that shares one timeout between the fast node MERGE and the slow relationship pass, every cycle fails.
+
+As of 2026-11-29 the two steps are decoupled (`--mode nodes`, 90s timeout, every 300s; `--mode relationships`, 900s timeout, every 1800s) — see `docs/ARCHITECTURE.md` → "Neo4j Sync: node MERGE vs. relationship inference". If you're still seeing this on current code, first confirm the container itself is healthy before assuming it's a bug in the new split:
+```bash
+docker logs paper-processor-neo4j --since 1h   # look for crash loops, OOM, restarts
+docker stats --no-stream paper-processor-neo4j  # CPU/memory shouldn't be pegged
+```
+If the container's fine but `--mode relationships` is *still* timing out at 900s, the backlog of papers flagged `relationships_synced=false` has likely grown faster than the 30-minute cadence can clear — check how many are pending:
+```bash
+docker exec paper-processor-neo4j cypher-shell -u neo4j -p password123 --format plain \
+  "MATCH (p:Paper) WHERE p.relationships_synced = false OR p.relationships_synced IS NULL RETURN count(p);"
+```
+A large pending count usually means the pipeline was stopped for a while (relationship sync only runs while it's up) — a few manual catch-up runs of `./.venv/bin/python neo4j_viz/neo4j_importer.py --mode relationships` with a generous `timeout` on the command line will work it down.
+
+---
+
 ## Neo4j container won't start after crash or reboot
 
 **Symptom:** Neo4j container fails to start. `docker compose logs` shows:

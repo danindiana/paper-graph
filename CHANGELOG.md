@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.6.2] — 2026-11-29
+
+### Fixed
+- **Neo4j Sync Timeout (every cycle, not intermittent)**: `neo4j_importer.py` was sharing one 120s `subprocess.run` timeout between the fast per-paper node MERGE and the unindexed, corpus-wide relationship-inference pass (`MENTIONS`/`REFERS_TO`/`IMPLEMENTS`). At the corpus's current size (~42k papers / ~100k concepts), the relationship pass alone measured 141s for a 129-paper batch — already past budget — so every sync attempt was failing, logged misleadingly as "(stale connection?)". Decoupled into `--mode nodes` (90s timeout, 5-min cadence) and `--mode relationships` (900s timeout, 30-min cadence), linked by a new `Paper.relationships_synced` flag. See `docs/ARCHITECTURE.md` → "Neo4j Sync".
+- **Neo4j Paper Node Identity Collision**: `MERGE (p:Paper {name: $name})` merged on filename, so distinct papers sharing a generic scraped name (`document.pdf`, `main.pdf`, `thesis.pdf`, …) collapsed onto one node, each sync overwriting the previous paper's data — found in 100 filenames (231 of 32,115 papers, ~0.7%; `document.pdf` alone spanned 10 distinct papers). Now merges on `paper_hash` (the SQLite content-hash identity) instead; self-healing on the next sync, no backfill needed. A related pre-existing issue (945 `paper_hash` values already spanning >1 node, from renaming a PDF after its first name-keyed sync) is documented as a known follow-up, not yet fixed — a `UNIQUE` constraint can't be installed over that data as-is.
+
+### Added
+- Two new architecture diagrams (`docs/diagrams/13_neo4j_sync_decoupling.*`, `14_paper_identity_hash_vs_name.*`) and a new `docs/TROUBLESHOOTING.md` entry ("Neo4j sync times out") documenting both fixes.
+
+---
+
 ## [0.6.1] — 2026-06-05
 
 ### Added
