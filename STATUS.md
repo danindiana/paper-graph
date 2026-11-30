@@ -27,6 +27,16 @@ Last updated: 2026-11-30 (release `0.7.0`, plus unreleased work below).
 - Two bugs found via live smoke-testing (not just code review) and fixed: a stale layout index
   in `draw_run()` causing panel overlap, and `j`/`k` keys stealing characters out of free-text
   Config fields.
+- `docs/screenshots/wizard-*.png` refreshed for all 8 tabs (was 5); README's TUI section moved
+  to just under the intro.
+- `paper-wizard` Graphs tab: Neo4j backup & restore for any detected container (`B`/`R`,
+  confirm-gated), listing snapshots per container with size/age. **Caught and fixed a real
+  incident during its own verification**: an initial `docker stop`/`--volumes-from` approach
+  raced `paper-processor-neo4j`'s systemd-supervised restart policy and crashed the live
+  database (no data lost, recovered via `systemctl restart`). Fixed by routing stop/start
+  through `systemctl` for systemd-managed containers and bind-mounting the resolved host data
+  path instead of depending on the named container's continued existence. See `CHANGELOG.md`
+  `[Unreleased]` → Fixed for the full account.
 
 Full detail for all of the above: `CHANGELOG.md` → `[Unreleased]`.
 
@@ -36,8 +46,6 @@ Full detail for all of the above: `CHANGELOG.md` → `[Unreleased]`.
   renaming a PDF after its first name-keyed sync, before the `0.6.2` identity fix). A `UNIQUE`
   constraint can't be installed over that data as-is — needs a backfill/merge pass before it can
   be tightened. See `CHANGELOG.md` `[0.6.2]`.
-- `docs/screenshots/wizard-*.png` need refreshing again now that the TUI has 8 tabs instead of
-  5 (Overview/Scan/Config/Run/**Graphs/Networking/Docker**/Help) — in progress.
 
 ## Where to look
 

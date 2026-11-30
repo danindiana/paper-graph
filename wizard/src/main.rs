@@ -31,7 +31,7 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use walkdir::WalkDir;
 
@@ -330,6 +330,43 @@ impl Default for GraphsHealth {
 }
 
 // ──────────────────────────────────────────────────────────────────────
+// Graphs tab — Neo4j backup & restore
+// ──────────────────────────────────────────────────────────────────────
+struct DumpEntry {
+    path: PathBuf,
+    size_bytes: u64,
+    modified: SystemTime,
+}
+
+enum PendingConfirm {
+    Backup {
+        container: String,
+        data_path: PathBuf,
+    },
+    Restore {
+        container: String,
+        data_path: PathBuf,
+        dump_path: PathBuf,
+    },
+}
+
+enum BackupJobKind {
+    Backup,
+    Restore,
+}
+
+struct BackupJob {
+    kind: BackupJobKind,
+    container: String,
+    rx: Receiver<String>,
+    log: Vec<String>,
+    done: bool,
+    success: bool,
+}
+
+const BACKUP_DIR: &str = "backups/neo4j_snapshots";
+
+// ──────────────────────────────────────────────────────────────────────
 // Networking tab — live listening ports vs. this project's known services
 // ──────────────────────────────────────────────────────────────────────
 struct PortEntry {
@@ -402,6 +439,11 @@ struct App {
     graphs: GraphsHealth,
     networking: NetworkingHealth,
     docker: DockerHealth,
+    selected_container: usize,
+    pending_confirm: Option<PendingConfirm>,
+    show_restore_picker: bool,
+    restore_candidates: Vec<DumpEntry>,
+    backup_job: Option<BackupJob>,
     should_quit: bool,
     show_help_overlay:  bool,
     show_model_picker:  bool,
@@ -429,6 +471,11 @@ impl App {
             graphs: GraphsHealth::default(),
             networking: NetworkingHealth::default(),
             docker: DockerHealth::default(),
+            selected_container: 0,
+            pending_confirm: None,
+            show_restore_picker: false,
+            restore_candidates: Vec::new(),
+            backup_job: None,
             should_quit: false,
             show_help_overlay: false,
             show_model_picker: false,
@@ -557,6 +604,8 @@ fn on_tick(app: &mut App) {
     }
     drop(rs); // must release before refresh_instances_on_tick, which may re-lock via launch_processor
     refresh_instances_on_tick(app);
+
+    poll_backup_job(app);
 }
 
 fn update_progress_from_line(rs: &mut RunState, line: &str) {
@@ -584,6 +633,31 @@ fn update_progress_from_line(rs: &mut RunState, line: &str) {
 // Key handling
 // ──────────────────────────────────────────────────────────────────────
 fn handle_key(app: &mut App, k: KeyEvent) -> Result<()> {
+    if let Some(confirm) = app.pending_confirm.take() {
+        match k.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => match confirm {
+                PendingConfirm::Backup {
+                    container,
+                    data_path,
+                } => start_backup_job(app, container, data_path),
+                PendingConfirm::Restore {
+                    container,
+                    data_path,
+                    dump_path,
+                } => start_restore_job(app, container, data_path, dump_path),
+            },
+            _ => {
+                app.status_msg = "Cancelled.".into();
+            }
+        }
+        return Ok(());
+    }
+
+    if app.show_restore_picker {
+        handle_restore_picker_key(app, k);
+        return Ok(());
+    }
+
     if app.show_help_overlay {
         app.show_help_overlay = false;
         return Ok(());
@@ -625,6 +699,7 @@ fn handle_key(app: &mut App, k: KeyEvent) -> Result<()> {
         1 => handle_scan_key(app, k),
         2 => handle_config_key(app, k),
         3 => handle_run_key(app, k),
+        4 => handle_graphs_key(app, k),
         _ => {}
     }
     Ok(())
@@ -636,10 +711,19 @@ fn handle_key(app: &mut App, k: KeyEvent) -> Result<()> {
 /// a no-op here — F5 (`refresh_current_tab`) is the explicit re-probe.
 fn probe_tab_on_first_visit(app: &mut App) {
     match app.tab {
-        4 if app.graphs.last_checked.is_none() => probe_graphs(&mut app.graphs),
+        4 if app.graphs.last_checked.is_none() => {
+            probe_graphs(&mut app.graphs);
+            clamp_selected_container(app);
+        }
         5 if app.networking.last_checked.is_none() => probe_networking(&mut app.networking),
         6 if app.docker.last_checked.is_none() => probe_docker(&mut app.docker),
         _ => {}
+    }
+}
+
+fn clamp_selected_container(app: &mut App) {
+    if app.selected_container >= app.graphs.containers.len() {
+        app.selected_container = app.graphs.containers.len().saturating_sub(1);
     }
 }
 
@@ -650,6 +734,7 @@ fn refresh_current_tab(app: &mut App) {
     match app.tab {
         4 => {
             probe_graphs(&mut app.graphs);
+            clamp_selected_container(app);
             app.status_msg = "Graphs re-probed.".into();
         }
         5 => {
@@ -930,6 +1015,103 @@ fn handle_run_key(app: &mut App, k: KeyEvent) {
         KeyCode::End => {
             let mut rs = app.run.lock().unwrap();
             rs.autoscroll = true;
+        }
+        _ => {}
+    }
+}
+
+fn handle_graphs_key(app: &mut App, k: KeyEvent) {
+    match k.code {
+        KeyCode::Left => {
+            if !app.graphs.containers.is_empty() {
+                app.selected_container = app.selected_container.saturating_sub(1);
+            }
+        }
+        KeyCode::Right => {
+            if !app.graphs.containers.is_empty() {
+                app.selected_container =
+                    (app.selected_container + 1).min(app.graphs.containers.len() - 1);
+            }
+        }
+        KeyCode::Char('b') | KeyCode::Char('B') => {
+            let Some(c) = app.graphs.containers.get(app.selected_container) else {
+                app.status_msg = "No container selected.".into();
+                return;
+            };
+            if matches!(&app.backup_job, Some(j) if !j.done) {
+                app.status_msg = "A backup/restore job is already running.".into();
+                return;
+            }
+            let Some(data_path) = c.data_path.clone() else {
+                app.status_msg =
+                    format!("Can't determine data path for {} — try F5 first.", c.name);
+                return;
+            };
+            app.pending_confirm = Some(PendingConfirm::Backup {
+                container: c.name.clone(),
+                data_path,
+            });
+        }
+        KeyCode::Char('r') | KeyCode::Char('R') => {
+            let Some(c) = app.graphs.containers.get(app.selected_container) else {
+                app.status_msg = "No container selected.".into();
+                return;
+            };
+            if matches!(&app.backup_job, Some(j) if !j.done) {
+                app.status_msg = "A backup/restore job is already running.".into();
+                return;
+            }
+            if c.data_path.is_none() {
+                app.status_msg =
+                    format!("Can't determine data path for {} — try F5 first.", c.name);
+                return;
+            }
+            let candidates = list_snapshots(&c.name);
+            if candidates.is_empty() {
+                app.status_msg = format!("No snapshots found for {}.", c.name);
+                return;
+            }
+            app.restore_candidates = candidates;
+            app.picker_idx = 0;
+            app.show_restore_picker = true;
+        }
+        KeyCode::Esc => {
+            if matches!(&app.backup_job, Some(j) if j.done) {
+                app.backup_job = None;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn handle_restore_picker_key(app: &mut App, k: KeyEvent) {
+    match k.code {
+        KeyCode::Up | KeyCode::Char('k') => {
+            app.picker_idx = app.picker_idx.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            app.picker_idx = (app.picker_idx + 1).min(app.restore_candidates.len().saturating_sub(1));
+        }
+        KeyCode::Enter => {
+            if let Some(entry) = app.restore_candidates.get(app.picker_idx) {
+                let selected = app.graphs.containers.get(app.selected_container);
+                let container = selected.map(|c| c.name.clone()).unwrap_or_default();
+                let data_path = selected.and_then(|c| c.data_path.clone());
+                if let Some(data_path) = data_path {
+                    app.pending_confirm = Some(PendingConfirm::Restore {
+                        container,
+                        data_path,
+                        dump_path: entry.path.clone(),
+                    });
+                } else {
+                    app.status_msg = format!("Can't determine data path for {}.", container);
+                }
+            }
+            app.show_restore_picker = false;
+        }
+        KeyCode::Esc | KeyCode::Char('q') => {
+            app.show_restore_picker = false;
+            app.status_msg = "Restore cancelled.".into();
         }
         _ => {}
     }
@@ -1713,6 +1895,328 @@ fn probe_graphs(g: &mut GraphsHealth) {
 }
 
 // ──────────────────────────────────────────────────────────────────────
+// Graphs tab — Neo4j backup & restore
+// ──────────────────────────────────────────────────────────────────────
+
+/// Existing `<container>_*.dump` files for one container, newest first.
+fn list_snapshots(container: &str) -> Vec<DumpEntry> {
+    let prefix = format!("{}_", container);
+    let mut entries: Vec<DumpEntry> = match std::fs::read_dir(BACKUP_DIR) {
+        Ok(rd) => rd
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let path = e.path();
+                let name = path.file_name()?.to_string_lossy().to_string();
+                if !name.starts_with(&prefix) || !name.ends_with(".dump") {
+                    return None;
+                }
+                let meta = e.metadata().ok()?;
+                Some(DumpEntry {
+                    path,
+                    size_bytes: meta.len(),
+                    modified: meta.modified().unwrap_or(SystemTime::now()),
+                })
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    entries.sort_by_key(|a| std::cmp::Reverse(a.modified));
+    entries
+}
+
+fn human_ago(since: SystemTime) -> String {
+    let secs = SystemTime::now()
+        .duration_since(since)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if secs < 60 {
+        format!("{}s ago", secs)
+    } else if secs < 3600 {
+        format!("{}m ago", secs / 60)
+    } else if secs < 86400 {
+        format!("{}h ago", secs / 3600)
+    } else {
+        format!("{}d ago", secs / 86400)
+    }
+}
+
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: &[&str] = &["B", "K", "M", "G", "T"];
+    let mut size = bytes as f64;
+    let mut unit = 0;
+    while size >= 1024.0 && unit < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{}{}", bytes, UNITS[unit])
+    } else {
+        format!("{:.1}{}", size, UNITS[unit])
+    }
+}
+
+/// Some containers (e.g. `paper-processor-neo4j`) aren't bare `docker run`
+/// instances — they're supervised by a systemd unit running `docker compose
+/// up` in the foreground (this project's own convention: unit name matches
+/// the container name, same as `cosmos-dashboard.service`). For those, a
+/// plain `docker stop <container>` makes the foreground compose process
+/// exit, which the unit's own restart policy then races back up — directly
+/// recreating the container while a dump/load against it is still in
+/// flight, corrupting its database lock file. Detecting the unit and
+/// stopping/starting *it* instead avoids the race entirely: `systemctl
+/// stop` both tears the container down AND disables the restart policy for
+/// the duration, `systemctl start` re-runs compose cleanly afterward.
+fn systemd_unit_for(container: &str) -> Option<String> {
+    let unit = format!("{}.service", container);
+    let out = Command::new("systemctl")
+        .args(["show", "-p", "FragmentPath", "--value", &unit])
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if path.is_empty() {
+        None
+    } else {
+        Some(unit)
+    }
+}
+
+fn stop_container(container: &str) -> Result<(), String> {
+    let out = if let Some(unit) = systemd_unit_for(container) {
+        Command::new("sudo")
+            .args(["systemctl", "stop", &unit])
+            .output()
+    } else {
+        Command::new("docker").args(["stop", container]).output()
+    }
+    .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+fn start_container(container: &str) -> Result<(), String> {
+    let out = if let Some(unit) = systemd_unit_for(container) {
+        Command::new("sudo")
+            .args(["systemctl", "start", &unit])
+            .output()
+    } else {
+        Command::new("docker").args(["start", container]).output()
+    }
+    .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+fn timestamp_now() -> String {
+    Command::new("date")
+        .arg("+%Y%m%d_%H%M%S")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "unknown_time".to_string())
+}
+
+/// Spawns the stop → dump → start sequence on a background thread, streaming
+/// progress lines back over `tx`. `start_container` always runs once
+/// `stop_container` has succeeded, on every exit path, so a failed dump
+/// never leaves the container/service down. The dump container bind-mounts
+/// the container's already-resolved *host* data directory directly (`-v
+/// data_path:/data`) rather than `--volumes-from <container>`, since a
+/// systemd-managed container may not exist at all while its unit is
+/// stopped (compose tears it down on exit) — a host-path bind mount has no
+/// such dependency.
+fn start_backup_job(app: &mut App, container: String, data_path: PathBuf) {
+    if matches!(&app.backup_job, Some(j) if !j.done) {
+        app.status_msg = "A backup/restore job is already running.".into();
+        return;
+    }
+    let (tx, rx) = mpsc::channel::<String>();
+    let c = container.clone();
+    thread::spawn(move || {
+        let _ = std::fs::create_dir_all(BACKUP_DIR);
+        let _ = tx.send(format!("Stopping {}...", c));
+        if let Err(e) = stop_container(&c) {
+            let _ = tx.send(format!("DONE:ERROR:stop failed: {}", e));
+            return;
+        }
+        let dump_file = format!("{}/{}_{}.dump", BACKUP_DIR, c, timestamp_now());
+        let _ = tx.send("Running neo4j-admin database dump...".to_string());
+        let mount = format!("{}:/data", data_path.display());
+        let dump_result = (|| -> Result<(), String> {
+            let out = Command::new("docker")
+                .args(["run", "--rm", "-v", &mount, "neo4j:latest"])
+                .args(["neo4j-admin", "database", "dump", "neo4j", "--to-stdout"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+            std::fs::write(&dump_file, &out.stdout).map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        let _ = tx.send("Restarting container...".to_string());
+        let start_result = start_container(&c);
+        match (&dump_result, &start_result) {
+            (Ok(()), Ok(())) => {
+                let _ = tx.send(format!("DONE:OK:{}", dump_file));
+            }
+            (Err(e), Ok(())) => {
+                let _ = tx.send(format!("DONE:ERROR:dump failed: {}", e));
+            }
+            (Ok(()), Err(e)) => {
+                let _ = tx.send(format!(
+                    "DONE:ERROR:dump OK but restart failed: {} (container may still be stopped!)",
+                    e
+                ));
+            }
+            (Err(de), Err(se)) => {
+                let _ = tx.send(format!(
+                    "DONE:ERROR:dump failed ({}) AND restart failed ({}) — container may still be stopped!",
+                    de, se
+                ));
+            }
+        }
+    });
+    app.backup_job = Some(BackupJob {
+        kind: BackupJobKind::Backup,
+        container,
+        rx,
+        log: Vec::new(),
+        done: false,
+        success: false,
+    });
+}
+
+fn start_restore_job(app: &mut App, container: String, data_path: PathBuf, dump_path: PathBuf) {
+    if matches!(&app.backup_job, Some(j) if !j.done) {
+        app.status_msg = "A backup/restore job is already running.".into();
+        return;
+    }
+    let (tx, rx) = mpsc::channel::<String>();
+    let c = container.clone();
+    thread::spawn(move || {
+        let _ = tx.send(format!("Stopping {}...", c));
+        if let Err(e) = stop_container(&c) {
+            let _ = tx.send(format!("DONE:ERROR:stop failed: {}", e));
+            return;
+        }
+        let _ = tx.send(format!(
+            "Running neo4j-admin database load from {}...",
+            dump_path.display()
+        ));
+        let mount = format!("{}:/data", data_path.display());
+        let load_result = (|| -> Result<(), String> {
+            let dump_bytes = std::fs::read(&dump_path).map_err(|e| e.to_string())?;
+            let mut child = Command::new("docker")
+                .args(["run", "--rm", "-i", "-v", &mount, "neo4j:latest"])
+                .args([
+                    "neo4j-admin",
+                    "database",
+                    "load",
+                    "neo4j",
+                    "--from-stdin",
+                    "--overwrite-destination=true",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            {
+                use std::io::Write;
+                let mut stdin = child.stdin.take().ok_or("no stdin handle")?;
+                stdin.write_all(&dump_bytes).map_err(|e| e.to_string())?;
+            }
+            let out = child.wait_with_output().map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+            Ok(())
+        })();
+        let _ = tx.send("Restarting container...".to_string());
+        let start_result = start_container(&c);
+        match (&load_result, &start_result) {
+            (Ok(()), Ok(())) => {
+                let _ = tx.send("DONE:OK:restored".to_string());
+            }
+            (Err(e), Ok(())) => {
+                let _ = tx.send(format!("DONE:ERROR:load failed: {}", e));
+            }
+            (Ok(()), Err(e)) => {
+                let _ = tx.send(format!(
+                    "DONE:ERROR:load OK but restart failed: {} (container may still be stopped!)",
+                    e
+                ));
+            }
+            (Err(le), Err(se)) => {
+                let _ = tx.send(format!(
+                    "DONE:ERROR:load failed ({}) AND restart failed ({}) — container may still be stopped!",
+                    le, se
+                ));
+            }
+        }
+    });
+    app.backup_job = Some(BackupJob {
+        kind: BackupJobKind::Restore,
+        container,
+        rx,
+        log: Vec::new(),
+        done: false,
+        success: false,
+    });
+}
+
+/// Drains the active backup/restore job's channel; called from `on_tick`.
+fn poll_backup_job(app: &mut App) {
+    let Some(job) = &mut app.backup_job else {
+        return;
+    };
+    if job.done {
+        return;
+    }
+    let mut just_finished = false;
+    loop {
+        match job.rx.try_recv() {
+            Ok(line) => {
+                if let Some(rest) = line.strip_prefix("DONE:OK:") {
+                    job.log.push(format!("✓ Done: {}", rest));
+                    job.done = true;
+                    job.success = true;
+                    just_finished = true;
+                } else if let Some(rest) = line.strip_prefix("DONE:ERROR:") {
+                    job.log.push(format!("✗ Error: {}", rest));
+                    job.done = true;
+                    job.success = false;
+                    just_finished = true;
+                } else {
+                    job.log.push(line);
+                }
+            }
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+                if !job.done {
+                    job.log.push("✗ Error: job thread exited unexpectedly".into());
+                    job.done = true;
+                    job.success = false;
+                    just_finished = true;
+                }
+                break;
+            }
+        }
+    }
+    if just_finished {
+        probe_graphs(&mut app.graphs);
+        clamp_selected_container(app);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
 // Networking tab probing
 // ──────────────────────────────────────────────────────────────────────
 fn probe_networking(n: &mut NetworkingHealth) {
@@ -1854,6 +2358,12 @@ fn draw(f: &mut Frame, app: &App) {
     }
     if app.show_model_picker || app.show_code_picker {
         draw_model_picker(f, app, size);
+    }
+    if app.show_restore_picker {
+        draw_restore_picker(f, app, size);
+    }
+    if let Some(confirm) = &app.pending_confirm {
+        draw_confirm_overlay(f, confirm, size);
     }
 }
 
@@ -2044,10 +2554,26 @@ fn neon_row(k: &str, col: Color, v: &str) -> Line<'static> {
 
 // ── Graphs tab ────────────────────────────────────────────────────────
 fn draw_graphs(f: &mut Frame, app: &App, area: Rect) {
+    let rows = if app.backup_job.is_some() {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(10), Constraint::Length(8)])
+            .split(area)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(10)])
+            .split(area)
+    };
+
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
-        .split(area);
+        .constraints([
+            Constraint::Percentage(40),
+            Constraint::Percentage(30),
+            Constraint::Percentage(30),
+        ])
+        .split(rows[0]);
 
     let g = &app.graphs;
     let icon = |ok: bool| {
@@ -2071,9 +2597,15 @@ fn draw_graphs(f: &mut Frame, app: &App, area: Rect) {
             "(not probed yet — press F5)"
         }));
     } else {
-        for c in &g.containers {
+        left_lines.push(Line::from(Span::styled(
+            "←/→ select · B backup · R restore",
+            Style::default().fg(DIM_GREY),
+        )));
+        for (i, c) in g.containers.iter().enumerate() {
             let title_col = if c.is_primary { NEON_GREEN } else { DIM_GREY };
+            let marker = if i == app.selected_container { "▶ " } else { "  " };
             left_lines.push(Line::from(vec![
+                Span::raw(marker),
                 icon(c.node_count.is_some()),
                 Span::styled(
                     format!(
@@ -2185,6 +2717,75 @@ fn draw_graphs(f: &mut Frame, app: &App, area: Rect) {
         .wrap(Wrap { trim: false })
         .block(fancy_block(" Pipeline Data & CosmosGL ", NEON_CYAN));
     f.render_widget(right, cols[1]);
+
+    let selected_name = g
+        .containers
+        .get(app.selected_container)
+        .map(|c| c.name.as_str());
+    let mut snap_lines: Vec<Line> = Vec::new();
+    let snap_title = match selected_name {
+        Some(name) => format!(" Snapshots — {} ", name),
+        None => " Snapshots ".to_string(),
+    };
+    match selected_name {
+        None => snap_lines.push(Line::from("(no container selected)")),
+        Some(name) => {
+            let entries = list_snapshots(name);
+            if entries.is_empty() {
+                snap_lines.push(Line::from("No snapshots yet. Press B to back up."));
+            } else {
+                for e in entries.iter().take(5) {
+                    snap_lines.push(Line::from(format!(
+                        "  {}",
+                        e.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                    )));
+                    snap_lines.push(Line::from(Span::styled(
+                        format!("    {}   {}", human_bytes(e.size_bytes), human_ago(e.modified)),
+                        Style::default().fg(DIM_GREY),
+                    )));
+                }
+            }
+        }
+    }
+    let snapshots = Paragraph::new(snap_lines)
+        .wrap(Wrap { trim: false })
+        .block(fancy_block(&snap_title, NEON_MAGENTA));
+    f.render_widget(snapshots, cols[2]);
+
+    if let (Some(job), Some(job_area)) = (&app.backup_job, rows.get(1)) {
+        let kind_label = match job.kind {
+            BackupJobKind::Backup => "Backup",
+            BackupJobKind::Restore => "Restore",
+        };
+        let mut job_lines: Vec<Line> = job
+            .log
+            .iter()
+            .rev()
+            .take(5)
+            .rev()
+            .map(|l| Line::from(l.as_str()))
+            .collect();
+        if job.done {
+            job_lines.push(Line::from(Span::styled(
+                "Press Esc to dismiss.",
+                Style::default().fg(DIM_GREY),
+            )));
+        }
+        let col = if !job.done {
+            NEON_YELLOW
+        } else if job.success {
+            NEON_GREEN
+        } else {
+            Color::Red
+        };
+        let job_p = Paragraph::new(job_lines)
+            .wrap(Wrap { trim: false })
+            .block(fancy_block(
+                &format!(" {} — {} ", kind_label, job.container),
+                col,
+            ));
+        f.render_widget(job_p, *job_area);
+    }
 }
 
 // ── Networking tab ───────────────────────────────────────────────────
@@ -2738,6 +3339,12 @@ fn draw_help(f: &mut Frame, _app: &App, area: Rect) {
         kv("   ↑/↓/PgUp/PgDn  ", "scroll log"),
         kv("   End            ", "re-enable autoscroll"),
         Line::from(""),
+        Line::from(" Graphs panel"),
+        kv("   ←/→            ", "select a Neo4j container"),
+        kv("   B              ", "back up selected container (confirm required)"),
+        kv("   R              ", "restore selected container from a snapshot (confirm required)"),
+        kv("   Esc            ", "dismiss a finished backup/restore result"),
+        Line::from(""),
         Line::from(Span::styled(
             "Tips",
             Style::default().fg(NEON_ORANGE).add_modifier(Modifier::BOLD),
@@ -2814,9 +3421,109 @@ fn draw_model_picker(f: &mut Frame, app: &App, area: Rect) {
     f.render_stateful_widget(list, r, &mut state);
 }
 
+fn draw_restore_picker(f: &mut Frame, app: &App, area: Rect) {
+    let title = " Restore from snapshot — ↑/↓ · Enter select · Esc cancel ";
+    let h = (app.restore_candidates.len() as u16 + 2).min(area.height.saturating_sub(4));
+    let w = 80.min(area.width.saturating_sub(4));
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    let y = area.y + (area.height.saturating_sub(h)) / 2;
+    let r = Rect::new(x, y, w, h);
+    f.render_widget(Clear, r);
+
+    let items: Vec<ListItem> = app
+        .restore_candidates
+        .iter()
+        .map(|e| {
+            let name = e
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            ListItem::new(Line::from(vec![
+                Span::styled(format!("{:<42}", name), Style::default().fg(NEON_CYAN)),
+                Span::raw("  "),
+                Span::styled(format!("{:>8}", human_bytes(e.size_bytes)), Style::default().fg(NEON_GREEN)),
+                Span::raw("  "),
+                Span::styled(human_ago(e.modified), Style::default().fg(DIM_GREY)),
+            ]))
+        })
+        .collect();
+
+    let list = List::new(items)
+        .block(fancy_block(title, NEON_MAGENTA))
+        .highlight_style(Style::default().fg(NEON_YELLOW).add_modifier(Modifier::BOLD))
+        .highlight_symbol("▶ ");
+
+    let mut state = ListState::default();
+    state.select(Some(app.picker_idx));
+    f.render_stateful_widget(list, r, &mut state);
+}
+
+fn draw_confirm_overlay(f: &mut Frame, confirm: &PendingConfirm, area: Rect) {
+    let (title, col, lines): (&str, Color, Vec<Line>) = match confirm {
+        PendingConfirm::Backup { container, .. } => (
+            " Confirm backup ",
+            NEON_YELLOW,
+            vec![
+                Line::from(format!("Back up {}?", container)),
+                Line::from(""),
+                Line::from("This briefly stops the container to take a native"),
+                Line::from("neo4j-admin dump, then restarts it."),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "[Y] confirm      [any other key] cancel",
+                    Style::default().add_modifier(Modifier::BOLD),
+                )),
+            ],
+        ),
+        PendingConfirm::Restore {
+            container,
+            dump_path,
+            ..
+        } => (
+            " ⚠ Confirm restore ",
+            Color::Red,
+            vec![
+                Line::from(Span::styled(
+                    format!("Restore {} from:", container),
+                    Style::default().add_modifier(Modifier::BOLD),
+                )),
+                Line::from(format!(
+                    "  {}",
+                    dump_path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "This OVERWRITES the container's current data.",
+                    Style::default().fg(Color::Red),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "[Y] confirm      [any other key] cancel",
+                    Style::default().add_modifier(Modifier::BOLD),
+                )),
+            ],
+        ),
+    };
+
+    let w = 56.min(area.width.saturating_sub(4));
+    let h = (lines.len() as u16 + 2).min(area.height.saturating_sub(4));
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    let y = area.y + (area.height.saturating_sub(h)) / 2;
+    let r = Rect::new(x, y, w, h);
+    f.render_widget(Clear, r);
+    let p = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .block(fancy_block(title, col));
+    f.render_widget(p, r);
+}
+
 fn draw_help_overlay(f: &mut Frame, area: Rect) {
     let w = 60.min(area.width.saturating_sub(4));
-    let h = 14.min(area.height.saturating_sub(4));
+    let h = 16.min(area.height.saturating_sub(4));
     let x = area.x + (area.width.saturating_sub(w)) / 2;
     let y = area.y + (area.height.saturating_sub(h)) / 2;
     let r = Rect::new(x, y, w, h);
@@ -2836,6 +3543,7 @@ fn draw_help_overlay(f: &mut Frame, area: Rect) {
         kv("  ←/→ S/X/P/R    ", "select/stop/kill/pause/resume instance (Run panel)"),
         kv("  Enter          ", "restart selected instance (Run panel)"),
         kv("  D              ", "edit papers_dir (Run panel)"),
+        kv("  ←/→ B/R        ", "select container / backup / restore (Graphs panel)"),
         Line::from(""),
         Line::from(Span::styled(
             "Press any key to dismiss.",
