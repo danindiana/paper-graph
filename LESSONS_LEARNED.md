@@ -7,6 +7,16 @@ remembering. Most recent entries first.
 
 ---
 
+## 2026-11-29 — `docker stop` Races a systemd Unit's Restart Policy
+
+**What happened:** `paper-wizard`'s new Graphs-tab backup feature did `docker stop <container>` → `docker run --rm --volumes-from <container> ... neo4j-admin database dump` → `docker start <container>`, mirroring the existing `snapshot_db.sh`. Run against `paper-processor-neo4j` for the first time, it crashed the live database with a `FileLockException` on `database_lock`.
+
+**Root cause:** `paper-processor-neo4j` (like `cosmos-dashboard`) isn't a bare `docker run` container — it's supervised by a systemd unit whose `ExecStart` is `docker compose up` run in the *foreground*, attached to the container. `docker stop`-ing the container from anywhere else makes that foreground process exit, which systemd sees as its main process dying — triggering the unit's own `Restart=always` policy, which reruns `docker compose up` and recreates the container immediately. That recreation raced the backup job's own throwaway dump container, both trying to acquire the same `/data/databases/neo4j/database_lock` at once; whichever lost the race crashed on startup. No data was lost (the underlying files were untouched — `systemctl restart` recovered it cleanly, node/edge counts verified identical), but the near-miss was real: a human watching wouldn't have known to intervene before the retry-and-crash cycle compounded.
+
+**Lesson:** Before scripting `docker stop`/`docker start` around *any* container, check whether it's supervised by something with its own restart policy (`systemctl show -p FragmentPath --value <name>.service` is a fast check when the unit name matches the container name, which is this project's own convention for `paper-processor-neo4j.service` and `cosmos-dashboard.service`). If so, stop/start *that* instead — it both tears the container down cleanly and disables the restart policy for the duration, rather than fighting it. A second, related gotcha: `--volumes-from <container>` requires the named container to still exist; a systemd/compose-managed container may be fully removed (not just stopped) the moment its supervisor reacts, so prefer bind-mounting the container's already-resolved *host* data path (`docker inspect`'s `.Mounts[].Source`) directly instead.
+
+---
+
 ## 2026-06-05 — Silent CI Skips due to Missing Dependencies
 
 **What happened:** We added a `pytest` suite for our OCR and markdown parsers to `.github/workflows/lint.yml`, but `test_ocr_fallback.py` and `test_diagram_parser.py` weren't actually running.

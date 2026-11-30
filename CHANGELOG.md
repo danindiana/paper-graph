@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [0.8.0] — 2026-11-30
+
 ### Added
 - **One-line Linux install**: new root-level `install.sh` (the `curl -fsSL .../install.sh | bash` entry point) — clones the repo if not already checked out, then hands off to `setup_paper_processor.sh`.
 - **`paper-wizard` screenshots**: the Rust TUI's 5 tabs (Overview, Scan, Config, Run, Help) now have fresh screenshots and a dedicated README section — previously `wizard-*.png` existed in `docs/screenshots/` but were orphaned (never referenced anywhere) and dated from May 2026, well before this repo's rename/rebrand. Captured via `tmux capture-pane -e` → `aha` (ANSI→HTML) → headless Chrome screenshot, since the box-drawing-heavy frame didn't survive a couple of ANSI-aware terminal-to-image tools tried first.

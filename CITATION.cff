@@ -4,8 +4,8 @@ authors:
   - family-names: "Indiana"
     given-names: "Dan"
 title: "PaperGraph: AI/ML Paper Processing Pipeline"
-version: 0.7.0
-date-released: 2026-11-29
+version: 0.8.0
+date-released: 2026-11-30
 url: "https://github.com/danindiana/paper-graph"
 repository-code: "https://github.com/danindiana/paper-graph"
 description: "A local-first pipeline designed to process a corpus of AI/ML research paper PDFs into structured, high-fidelity study dossiers."

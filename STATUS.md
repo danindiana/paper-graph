@@ -1,16 +1,16 @@
 # PaperGraph — Project Status
 
-Last updated: 2026-11-30 (release `0.7.0`, plus unreleased work below).
+Last updated: 2026-11-30 (release `0.8.0`).
 
 ## Current state: healthy
 
 - CI (`.github/workflows/lint.yml`): Pytest, Python ruff (pinned `0.17.6`), and Rust clippy
-  all green on `main` as of commit `83ee79f`.
+  all green on `main` as of commit `bc423a2`.
 - Production pipeline (`paper_proc_smrtevict.py`) running continuously against
   `/mnt/raid0/monolithic_folderv4`; Neo4j sync timeout and paper-identity-collision bugs from
   `0.6.2` are fixed and have not recurred.
 
-## Shipped since `0.7.0` (pending next version bump)
+## Shipped in `0.8.0`
 
 - One-line Linux install (`curl -fsSL .../install.sh | bash`).
 - `setup_paper_processor.sh` gaps fixed: creates/uses a `.venv`, installs `neo4j` dependency,
@@ -36,9 +36,9 @@ Last updated: 2026-11-30 (release `0.7.0`, plus unreleased work below).
   database (no data lost, recovered via `systemctl restart`). Fixed by routing stop/start
   through `systemctl` for systemd-managed containers and bind-mounting the resolved host data
   path instead of depending on the named container's continued existence. See `CHANGELOG.md`
-  `[Unreleased]` → Fixed for the full account.
+  `[0.8.0]` → Fixed for the full account; also written up in `LESSONS_LEARNED.md`.
 
-Full detail for all of the above: `CHANGELOG.md` → `[Unreleased]`.
+Full detail for all of the above: `CHANGELOG.md` → `[0.8.0]`.
 
 ## Known follow-ups (not yet fixed)
 
