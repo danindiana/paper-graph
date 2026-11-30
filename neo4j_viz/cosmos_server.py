@@ -23,8 +23,12 @@ NEO4J_PASSWORD = "password123"
 DASHBOARD_DIR = os.path.dirname(os.path.abspath(__file__))
 
 NODE_QUERY = "MATCH (n) RETURN id(n) AS id, labels(n)[0] AS type, coalesce(n.name, n.title, toString(id(n))) AS label, n.fx AS fx, n.fy AS fy"
-EDGE_QUERY = "MATCH (s)-[r]->(t) RETURN id(s) AS source, id(t) AS target, type(r) AS type"
-NODE_DETAIL_QUERY = "MATCH (n) WHERE id(n) = $id RETURN labels(n)[0] AS type, properties(n) AS props"
+EDGE_QUERY = (
+    "MATCH (s)-[r]->(t) RETURN id(s) AS source, id(t) AS target, type(r) AS type"
+)
+NODE_DETAIL_QUERY = (
+    "MATCH (n) WHERE id(n) = $id RETURN labels(n)[0] AS type, properties(n) AS props"
+)
 PDF_PATH_QUERY = "MATCH (p:Paper) WHERE id(p) = $id RETURN p.pdf_path AS pdf_path"
 
 NODE_ID_RE = re.compile(r"^/(?:api/node|pdf)/(\d+)$")
@@ -41,18 +45,20 @@ def run_query(query, **params):
 
 def fetch_graph():
     # Fetch a dense subset of edges (limit 25,000 to prevent browser crash)
-    edges = run_query("MATCH (s)-[r]->(t) RETURN id(s) AS source, id(t) AS target, type(r) AS type LIMIT 25000")
-    
+    edges = run_query(
+        "MATCH (s)-[r]->(t) RETURN id(s) AS source, id(t) AS target, type(r) AS type LIMIT 25000"
+    )
+
     # Collect unique node IDs to avoid dangling edges on the frontend
     node_ids = list({e["source"] for e in edges} | {e["target"] for e in edges})
-    
+
     if not node_ids:
         return {"nodes": [], "edges": []}
-        
+
     # Fetch only the nodes that belong to the 25k edges
     nodes = run_query(
         "MATCH (n) WHERE id(n) IN $ids RETURN id(n) AS id, labels(n)[0] AS type, coalesce(n.name, n.title, toString(id(n))) AS label, n.fx AS fx, n.fy AS fy",
-        ids=node_ids
+        ids=node_ids,
     )
 
     # Nodes with no fx/fy fall back to origin so the frontend can position them
@@ -131,7 +137,11 @@ class CosmosHandler(SimpleHTTPRequestHandler):
             self._send_json(500, {"error": str(e)})
             return
 
-        if not pdf_path or not pdf_path.lower().endswith(".pdf") or not os.path.isfile(pdf_path):
+        if (
+            not pdf_path
+            or not pdf_path.lower().endswith(".pdf")
+            or not os.path.isfile(pdf_path)
+        ):
             message = (
                 f"Source PDF is not available on disk.\n\nStored path: {pdf_path or '(none)'}\n\n"
                 "It may have been moved, archived, or cleaned up after processing."
@@ -147,7 +157,9 @@ class CosmosHandler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-type", "application/pdf")
         self.send_header("Content-Length", str(size))
-        self.send_header("Content-Disposition", f'inline; filename="{os.path.basename(pdf_path)}"')
+        self.send_header(
+            "Content-Disposition", f'inline; filename="{os.path.basename(pdf_path)}"'
+        )
         self.end_headers()
         with open(pdf_path, "rb") as f:
             while True:

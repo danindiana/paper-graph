@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Launcher: shows model pickers then hands off to paper_processor."""
+
 import os
 import sys
 
@@ -15,8 +16,10 @@ chosen_code = prompt_model_selection(KNOWN_GOOD_CODE_MODELS)
 args = [
     sys.executable,
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "paper_processor.py"),
-    "--model", chosen,
-    "--code-model", chosen_code,
+    "--model",
+    chosen,
+    "--code-model",
+    chosen_code,
     *sys.argv[1:],
 ]
 

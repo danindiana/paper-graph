@@ -62,6 +62,7 @@ html = """
 </html>
 """
 
+
 @app.on_event("startup")
 async def startup_event():
     # Bind the ZeroMQ socket globally on startup
@@ -69,9 +70,10 @@ async def startup_event():
     app.state.zmq_sub = app.state.zmq_ctx.socket(zmq.SUB)
     app.state.zmq_sub.bind("tcp://127.0.0.1:5555")
     app.state.zmq_sub.setsockopt_string(zmq.SUBSCRIBE, "")
-    
+
     # Start background listener task
     app.state.listener_task = asyncio.create_task(zmq_listener())
+
 
 async def zmq_listener():
     try:
@@ -89,15 +91,18 @@ async def zmq_listener():
     except asyncio.CancelledError:
         pass
 
+
 @app.on_event("shutdown")
 async def shutdown_event():
     app.state.listener_task.cancel()
     app.state.zmq_sub.close()
     app.state.zmq_ctx.term()
 
+
 @app.get("/")
 async def get():
     return HTMLResponse(html)
+
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
@@ -110,6 +115,8 @@ async def websocket_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         active_connections.remove(websocket)
 
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8787)

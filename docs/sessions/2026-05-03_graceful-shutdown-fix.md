@@ -22,7 +22,7 @@ on restart, sections that were interrupted mid-generation appeared as "complete"
 token loop. But on shutdown it did:
 
 ```python
-return "".join(full_response)   # ← returned partial tokens
+return "".join(full_response)  # ← returned partial tokens
 ```
 
 The caller in `process()` received the truncated string, wrote it to disk with

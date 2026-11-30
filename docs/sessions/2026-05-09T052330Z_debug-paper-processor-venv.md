@@ -51,9 +51,7 @@ shell helper from the previous session.
 models_to_check = (
     list(dict.fromkeys([args.model, CODE_MODEL]))
     if args.model
-    else list(dict.fromkeys(
-        [MODEL_TIERS[k] for _, k in TIER_BY_PAGES] + [CODE_MODEL]
-    ))
+    else list(dict.fromkeys([MODEL_TIERS[k] for _, k in TIER_BY_PAGES] + [CODE_MODEL]))
 )
 ```
 

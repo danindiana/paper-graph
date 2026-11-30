@@ -6,6 +6,7 @@ loaded — Ollama calls are monkeypatched.
 
 Run:  pytest tests/test_smrtevict_helpers.py -v
 """
+
 import importlib
 import json
 import sys
@@ -96,7 +97,9 @@ def test_resolve_papers_dir_explicit_cli_arg_skips_config(isolated_config):
     assert not isolated_config.exists()
 
 
-def test_resolve_papers_dir_noninteractive_uses_saved_default(isolated_config, monkeypatch):
+def test_resolve_papers_dir_noninteractive_uses_saved_default(
+    isolated_config, monkeypatch
+):
     pe._save_default_papers_dir(Path("/saved/default"))
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     assert pe.resolve_papers_dir(None) == Path("/saved/default")

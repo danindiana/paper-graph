@@ -237,7 +237,9 @@ def load_paper(conn: sqlite3.Connection, paper_hash: str) -> PaperRecord | None:
     return _row_to_paper_record(row) if row else None
 
 
-def load_paper_by_pdf_path(conn: sqlite3.Connection, pdf_path: str) -> PaperRecord | None:
+def load_paper_by_pdf_path(
+    conn: sqlite3.Connection, pdf_path: str
+) -> PaperRecord | None:
     row = conn.execute(
         "SELECT * FROM papers WHERE pdf_path = ? ORDER BY updated_at DESC LIMIT 1",
         (pdf_path,),
@@ -292,14 +294,25 @@ def upsert_paper_meta(
             updated_at     = excluded.updated_at
         """,
         (
-            paper_hash, paper_name, pdf_path, page_count, chunk_strategy,
-            model_used, code_model, processed_at, source_corpus, now, now,
+            paper_hash,
+            paper_name,
+            pdf_path,
+            page_count,
+            chunk_strategy,
+            model_used,
+            code_model,
+            processed_at,
+            source_corpus,
+            now,
+            now,
         ),
     )
     conn.commit()
 
 
-def mark_section_complete(conn: sqlite3.Connection, paper_hash: str, section: str) -> None:
+def mark_section_complete(
+    conn: sqlite3.Connection, paper_hash: str, section: str
+) -> None:
     row = conn.execute(
         "SELECT sections_completed FROM papers WHERE paper_hash = ?", (paper_hash,)
     ).fetchone()
@@ -315,7 +328,9 @@ def mark_section_complete(conn: sqlite3.Connection, paper_hash: str, section: st
         conn.commit()
 
 
-def write_section(conn: sqlite3.Connection, paper_hash: str, section: str, content: str) -> None:
+def write_section(
+    conn: sqlite3.Connection, paper_hash: str, section: str, content: str
+) -> None:
     if section not in _SECTION_COLUMNS:
         raise ValueError(f"Unknown markdown section: {section!r}")
     column = _SECTION_COLUMNS[section]
@@ -348,7 +363,9 @@ def replace_diagrams(
     conn.commit()
 
 
-def write_diagrams_raw_output(conn: sqlite3.Connection, paper_hash: str, raw_text: str) -> None:
+def write_diagrams_raw_output(
+    conn: sqlite3.Connection, paper_hash: str, raw_text: str
+) -> None:
     conn.execute(
         "UPDATE papers SET diagrams_raw_output = ?, updated_at = ? WHERE paper_hash = ?",
         (raw_text, _now_iso(), paper_hash),
@@ -403,7 +420,9 @@ def clear_section(conn: sqlite3.Connection, paper_hash: str, section: str) -> No
 
 
 # ── OCR cache (replaces .ocr_cache/<hash>_p####.txt) ────────────────────────
-def get_cached_ocr_page(conn: sqlite3.Connection, paper_hash: str, page_idx: int) -> str | None:
+def get_cached_ocr_page(
+    conn: sqlite3.Connection, paper_hash: str, page_idx: int
+) -> str | None:
     row = conn.execute(
         "SELECT text FROM ocr_cache WHERE paper_hash = ? AND page_idx = ?",
         (paper_hash, page_idx),
@@ -411,7 +430,9 @@ def get_cached_ocr_page(conn: sqlite3.Connection, paper_hash: str, page_idx: int
     return row["text"] if row else None
 
 
-def put_cached_ocr_page(conn: sqlite3.Connection, paper_hash: str, page_idx: int, text: str) -> None:
+def put_cached_ocr_page(
+    conn: sqlite3.Connection, paper_hash: str, page_idx: int, text: str
+) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO ocr_cache (paper_hash, page_idx, text) VALUES (?, ?, ?)",
         (paper_hash, page_idx, text),
@@ -427,7 +448,10 @@ def iter_papers_for_sync(
     cur = conn.execute("SELECT * FROM papers ORDER BY paper_hash")
     for row in cur:
         record = _row_to_paper_record(row)
-        if since_hash_map is not None and since_hash_map.get(record.paper_hash) == record.paper_hash:
+        if (
+            since_hash_map is not None
+            and since_hash_map.get(record.paper_hash) == record.paper_hash
+        ):
             continue
         yield record
 
@@ -448,7 +472,9 @@ def load_diagrams(conn: sqlite3.Connection, paper_hash: str) -> list[DiagramReco
     ]
 
 
-def get_diagram_svg(conn: sqlite3.Connection, paper_hash: str, idx: int) -> tuple[str, str] | None:
+def get_diagram_svg(
+    conn: sqlite3.Connection, paper_hash: str, idx: int
+) -> tuple[str, str] | None:
     row = conn.execute(
         "SELECT title, svg_content FROM diagrams WHERE paper_hash = ? AND idx = ?",
         (paper_hash, idx),

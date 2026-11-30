@@ -40,12 +40,16 @@ from pathlib import Path
 try:
     import pymupdf as fitz  # also used directly by _quick_page_count() below
 except ImportError:
-    sys.exit("❌  pymupdf not installed.\n    Fix: pip install pymupdf --break-system-packages")
+    sys.exit(
+        "❌  pymupdf not installed.\n    Fix: pip install pymupdf --break-system-packages"
+    )
 
 try:
     import requests
 except ImportError:
-    sys.exit("❌  requests not installed.\n    Fix: pip install requests --break-system-packages")
+    sys.exit(
+        "❌  requests not installed.\n    Fix: pip install requests --break-system-packages"
+    )
 
 # Local-first OCR fallback for scanned / image-only PDFs (optional at runtime).
 import functools
@@ -85,15 +89,17 @@ _node_sync_lock = threading.Lock()
 _relationship_sync_lock = threading.Lock()
 
 
-
 def _install_signal_handlers() -> None:
     def _handler(signum, frame):
         if _shutdown.is_set():
             print("\n  🚨  Forced exit requested — stopping immediately!")
             os._exit(1)
-        print("\n\n  ⚡  Shutdown requested — finishing current section then stopping …")
+        print(
+            "\n\n  ⚡  Shutdown requested — finishing current section then stopping …"
+        )
         print("      (Press Ctrl+C again to force exit immediately)")
         _shutdown.set()
+
     signal.signal(signal.SIGINT, _handler)
     signal.signal(signal.SIGTERM, _handler)
 
@@ -140,14 +146,14 @@ class _ShutdownRequested(Exception):
 # MODEL_GPU_LAYERS below for what still needs re-measuring on this specific
 # hardware post-swap.
 MODEL_TIERS = {
-    "xl_quality":   "gemma4:26b-a4b-it-q4_K_M",     # MoE a4b (~17 GB) — default, fast
-    "xl_reason":    "qwen3.6:35b",                  # MoE a3b (~22 GB) — stronger reasoning, replaces nemotron3
+    "xl_quality": "gemma4:26b-a4b-it-q4_K_M",  # MoE a4b (~17 GB) — default, fast
+    "xl_reason": "qwen3.6:35b",  # MoE a3b (~22 GB) — stronger reasoning, replaces nemotron3
 }
 
 # Page-count → primary model mapping (2-way split across the two active models)
 TIER_BY_PAGES: list[tuple[int, str]] = [
-    (35,  "xl_quality"),    # short-to-standard paper — fast, lighter model
-    (200, "xl_reason"),     # long paper — chunked context benefits from stronger reasoning
+    (35, "xl_quality"),  # short-to-standard paper — fast, lighter model
+    (200, "xl_reason"),  # long paper — chunked context benefits from stronger reasoning
     # >200 pages (books/theses): route back to the lighter model. This
     # threshold and the fallback rationale were originally tuned around
     # nemotron3:33b's specific VRAM/context overflow behavior (near-max
@@ -158,7 +164,7 @@ TIER_BY_PAGES: list[tuple[int, str]] = [
     # which model sits in xl_reason, but the exact 200-page cutoff is
     # inherited, not re-validated. Re-check with a real >200-page PDF and
     # `curl -s localhost:11434/api/ps` before trusting this boundary at scale.
-    (999, "xl_quality"),    # very large book → lighter model, stays GPU-resident
+    (999, "xl_quality"),  # very large book → lighter model, stays GPU-resident
 ]
 
 # Fallback/suggested code model, used only as the interactive -c picker's
@@ -232,22 +238,28 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 # file, ~21.6 GB / 22,108 MiB actual device usage, 2026-08-15).
 # (model_name, vram_label, role_label, is_default)
 KNOWN_GOOD_MODELS: list[tuple] = [
-    ("gemma4:26b-a4b-it-q4_K_M",           "~17 GB", "xl_quality — current default",    True),
-    ("qwen3.6:35b",                        "~21.6 GB", "xl_reason — chain-of-thought",  False),
+    ("gemma4:26b-a4b-it-q4_K_M", "~17 GB", "xl_quality — current default", True),
+    ("qwen3.6:35b", "~21.6 GB", "xl_reason — chain-of-thought", False),
 ]
 
 # Curated code-specialist models for the C++ section selector (-c flag).
 # Restricted to just the two active models for now (2026-08-06); gemma4
 # remains the default per CODE_MODEL below.
 KNOWN_GOOD_CODE_MODELS: list[tuple] = [
-    ("gemma4:26b-a4b-it-q4_K_M", "~17 GB", "xl_quality — current default, reused prose model", True),
-    ("qwen3.6:35b",              "~21.6 GB", "xl_reason — chain-of-thought alt",               False),
+    (
+        "gemma4:26b-a4b-it-q4_K_M",
+        "~17 GB",
+        "xl_quality — current default, reused prose model",
+        True,
+    ),
+    ("qwen3.6:35b", "~21.6 GB", "xl_reason — chain-of-thought alt", False),
 ]
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # OLLAMA GPU PROVISIONER  (--override mode)
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 def _ollama_get_loaded() -> list[str]:
     """Return names of models currently resident in VRAM via /api/ps."""
@@ -314,7 +326,10 @@ def _ollama_restart_service() -> bool:
     try:
         r = subprocess.run(
             ["sudo", "systemctl", "restart", "ollama"],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
         )
         if r.returncode != 0:
             print(f"  ⚠️   systemctl restart failed: {r.stderr.strip()}")
@@ -370,7 +385,9 @@ def provision_ollama(verbose: bool = False) -> bool:
 
     # Level 2: force a service restart
     remaining = _ollama_get_loaded()
-    print(f"  ⚠️   {len(remaining)} model(s) still loaded — escalating to service restart")
+    print(
+        f"  ⚠️   {len(remaining)} model(s) still loaded — escalating to service restart"
+    )
     if not _ollama_restart_service():
         print("  ⚠️   Service restart failed — proceeding anyway\n")
         return False
@@ -397,7 +414,6 @@ PROMPTS = {
           5. Limitations & Failure Modes — where does the approach break down?
           6. Significance — how does this advance the field?
         Be thorough and precise. Use section headers."""),
-
     "logic": textwrap.dedent("""\
         Refactor the paper's core insights using rigorous symbolic logic and formal notation.
         Structure your response as:
@@ -427,7 +443,6 @@ PROMPTS = {
           "algorithms": [{"name": "Algorithm Name", "pseudocode": "Brief pseudocode text", "invariant": "Invariant condition"}]
         }
         ```"""),
-
     "cpp": textwrap.dedent("""\
         Refactor the paper's core insights using well-crafted C++ code examples.
         Requirements:
@@ -447,7 +462,6 @@ PROMPTS = {
           "examples": [{"name": "Example Name", "code": "The full C++ code string", "complexity": "Big O string if applicable"}]
         }
         ```"""),
-
     "extras": textwrap.dedent("""\
         Provide deep additional analysis beyond what the paper itself claims:
 
@@ -536,8 +550,8 @@ class Backend:
     """
 
     def __init__(self, name: str, default_model: str, default_ctx_tokens: int = 32768):
-        self.name               = name
-        self.default_model      = default_model
+        self.name = name
+        self.default_model = default_model
         self.default_ctx_tokens = default_ctx_tokens
 
     def call(
@@ -557,9 +571,9 @@ class Backend:
         _ensure_model_exclusive(model)
         url = f"{OLLAMA_URL}/api/generate"
         options = {
-            "num_ctx":        ctx,
-            "temperature":    0.20,
-            "top_p":          0.90,
+            "num_ctx": ctx,
+            "temperature": 0.20,
+            "top_p": 0.90,
             "repeat_penalty": 1.10,
         }
         if model in MODEL_GPU_LAYERS:
@@ -581,7 +595,9 @@ class Backend:
                         body = r.json().get("error", r.text[:200])
                     except Exception:
                         body = r.text[:200]
-                    raise RuntimeError(f"Ollama HTTP {r.status_code} (model={model}): {body}")
+                    raise RuntimeError(
+                        f"Ollama HTTP {r.status_code} (model={model}): {body}"
+                    )
 
                 full_response = []
                 for line in r.iter_lines():
@@ -603,7 +619,9 @@ class Backend:
                 )
             except requests.exceptions.Timeout as exc:
                 if attempt == 1 and not _shutdown.is_set():
-                    print(f"     ⏱  Ollama timed out — restarting and retrying (model={model}) …")
+                    print(
+                        f"     ⏱  Ollama timed out — restarting and retrying (model={model}) …"
+                    )
                     _ollama_restart_service()
                     continue
                 raise RuntimeError(f"Ollama error (model={model}): {exc}") from exc
@@ -730,8 +748,10 @@ def list_ollama_models() -> list[tuple[str, str]]:
     """Every model in Ollama's local library as (name, vram_label), name-sorted."""
     r = requests.get(f"{OLLAMA_URL}/api/tags", timeout=10)
     r.raise_for_status()
-    out = [(m["name"], f"~{m.get('size', 0) / 1e9:.1f} GB")
-           for m in r.json().get("models", [])]
+    out = [
+        (m["name"], f"~{m.get('size', 0) / 1e9:.1f} GB")
+        for m in r.json().get("models", [])
+    ]
     return sorted(out, key=lambda x: x[0].lower())
 
 
@@ -779,7 +799,7 @@ def prompt_model_selection_tui(
                 name, vram = models[m]
                 line = f"  {name:<48} {vram}"
                 attr = curses.A_REVERSE if m == idx else curses.A_NORMAL
-                stdscr.addnstr(2 + row, 0, line.ljust(w - 1)[:w - 1], w - 1, attr)
+                stdscr.addnstr(2 + row, 0, line.ljust(w - 1)[: w - 1], w - 1, attr)
             footer = "  ↑/↓ move · Enter select · q cancel"
             stdscr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)
             stdscr.refresh()
@@ -794,7 +814,7 @@ def prompt_model_selection_tui(
                 b2 = stdscr.getch()
                 b3 = stdscr.getch()
                 stdscr.nodelay(False)
-                if b1 == -1:                       # bare ESC → cancel
+                if b1 == -1:  # bare ESC → cancel
                     return
                 if b1 == ord("["):
                     if b2 == ord("A"):
@@ -847,14 +867,12 @@ def prompt_model_selection(models: list[tuple] | None = None) -> str:
         models = KNOWN_GOOD_MODELS
     print("\n  Known-good models — select for this run:")
     print(f"  {'#':<4} {'Model':<47} {'VRAM':<9} Role")
-    print(f"  {'─'*80}")
+    print(f"  {'─' * 80}")
     for i, (name, vram, role, is_default) in enumerate(models, 1):
         marker = "  ◀" if is_default else ""
         print(f"  {i:<4} {name:<47} {vram:<9} {role}{marker}")
     print()
-    default_idx = next(
-        i for i, (_, _, _, d) in enumerate(models, 1) if d
-    )
+    default_idx = next(i for i, (_, _, _, d) in enumerate(models, 1) if d)
     while True:
         try:
             raw = input(f"  Enter number [{default_idx}]: ").strip()
@@ -927,7 +945,7 @@ def parse_diagrams(raw: str) -> list[tuple[str, str]]:
 
     for m in _DELIM_RE.finditer(raw):
         title = m.group(1).strip()
-        dot   = m.group(2).strip()
+        dot = m.group(2).strip()
         if dot and ("digraph" in dot.lower() or "graph" in dot.lower()):
             results.append((title, dot))
 
@@ -994,21 +1012,21 @@ class PaperProcessor:
         ocr_lang: str = DEFAULT_LANG,
         ocr_max_pages: int | None = None,
     ):
-        self.papers_dir        = papers_dir
+        self.papers_dir = papers_dir
         # Opened per-process() call, not stored/shared — sqlite3.Connection
         # objects aren't safe to use across threads, and --workers > 1 runs
         # process() from a ThreadPoolExecutor. WAL mode makes many short-lived
         # connections against the same file cheap and safe.
-        self.db_path            = db_path
-        self.backend           = backend
-        self.forced_model      = forced_model
+        self.db_path = db_path
+        self.backend = backend
+        self.forced_model = forced_model
         self.forced_code_model = forced_code_model
-        self.reprocess    = reprocess  # section name or "all"
-        self.verbose      = verbose
-        self.ocr_mode      = ocr_mode
+        self.reprocess = reprocess  # section name or "all"
+        self.verbose = verbose
+        self.ocr_mode = ocr_mode
         self.ocr_min_chars = ocr_min_chars
-        self.ocr_dpi       = ocr_dpi
-        self.ocr_lang      = ocr_lang
+        self.ocr_dpi = ocr_dpi
+        self.ocr_lang = ocr_lang
         self.ocr_max_pages = ocr_max_pages
 
     # ── Utilities ─────────────────────────────────────────────────────────
@@ -1042,10 +1060,14 @@ class PaperProcessor:
             # after the file is read+hashed inside _process_locked.
             claim = paper_store.try_claim(conn, str(pdf_path))
             if not claim.claimed:
-                print(f"  🔒  {pdf_path.name}  (claimed by another worker {claim.age_seconds:.0f}s ago — skipping)")
+                print(
+                    f"  🔒  {pdf_path.name}  (claimed by another worker {claim.age_seconds:.0f}s ago — skipping)"
+                )
                 return
             if claim.reclaimed:
-                print(f"  ⚠️   {pdf_path.name}  (stale lock {claim.age_seconds/3600:.1f}h old — reclaiming)")
+                print(
+                    f"  ⚠️   {pdf_path.name}  (stale lock {claim.age_seconds / 3600:.1f}h old — reclaiming)"
+                )
 
             try:
                 self._process_locked(pdf_path, record, conn)
@@ -1055,7 +1077,7 @@ class PaperProcessor:
             conn.close()
 
     def _process_locked(self, pdf_path: Path, record, conn: sqlite3.Connection) -> None:
-        print(f"\n{'─'*64}")
+        print(f"\n{'─' * 64}")
         print(f"  📄  {pdf_path.name}")
 
         # ── Extract & chunk ───────────────────────────────────────────────
@@ -1073,17 +1095,21 @@ class PaperProcessor:
             lang=self.ocr_lang,
             max_ocr_pages=self.ocr_max_pages,
             paper_hash=paper_hash,
-            cache_reader=functools.partial(paper_store.get_cached_ocr_page, conn, paper_hash),
-            cache_writer=functools.partial(paper_store.put_cached_ocr_page, conn, paper_hash),
+            cache_reader=functools.partial(
+                paper_store.get_cached_ocr_page, conn, paper_hash
+            ),
+            cache_writer=functools.partial(
+                paper_store.put_cached_ocr_page, conn, paper_hash
+            ),
         )
         page_count = len(pages)
-        model      = select_model(page_count, self.forced_model)
+        model = select_model(page_count, self.forced_model)
         # Default to the model already selected for this paper — no mid-paper
         # switching — unless the user explicitly asked for a different code model.
         code_model = self.forced_code_model or model
 
-        chunks     = build_chunks(pages)
-        strategy   = (
+        chunks = build_chunks(pages)
+        strategy = (
             f"single-pass ({page_count} pages)"
             if len(chunks) == 1
             else f"sliding-window ({len(chunks)} chunks, {page_count} pages)"
@@ -1109,8 +1135,14 @@ class PaperProcessor:
             completed = list(record.sections_completed) if record else []
 
         paper_store.upsert_paper_meta(
-            conn, paper_hash, pdf_path.name, str(pdf_path), page_count,
-            strategy, model, code_model,
+            conn,
+            paper_hash,
+            pdf_path.name,
+            str(pdf_path),
+            page_count,
+            strategy,
+            model,
+            code_model,
         )
 
         def _should_run(section: str) -> bool:
@@ -1128,7 +1160,9 @@ class PaperProcessor:
         try:
             context = map_reduce_chunks(chunks, self.backend, model)
         except _ShutdownRequested:
-            print(f"     ⚡  Stopped during map-reduce — {len(completed)} section(s) saved")
+            print(
+                f"     ⚡  Stopped during map-reduce — {len(completed)} section(s) saved"
+            )
             return
 
         # Cap to ~45k chars (~11k tokens) — fits inside the 16k-ctx window with
@@ -1142,11 +1176,17 @@ class PaperProcessor:
                 return
             print("     📝  Summary …")
             try:
-                out = self.backend.call(self._tag_prompt(PROMPTS["summary"], capped), model)
+                out = self.backend.call(
+                    self._tag_prompt(PROMPTS["summary"], capped), model
+                )
             except _ShutdownRequested:
-                print(f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved")
+                print(
+                    f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved"
+                )
                 return
-            paper_store.write_section(conn, paper_hash, "summary", self._format_md("Summary", out))
+            paper_store.write_section(
+                conn, paper_hash, "summary", self._format_md("Summary", out)
+            )
             if "summary" not in completed:
                 completed.append("summary")
             print("         ✓")
@@ -1157,12 +1197,18 @@ class PaperProcessor:
                 return
             print("     🔣  Symbolic logic …")
             try:
-                out = self.backend.call(self._tag_prompt(PROMPTS["logic"], capped), model)
+                out = self.backend.call(
+                    self._tag_prompt(PROMPTS["logic"], capped), model
+                )
             except _ShutdownRequested:
-                print(f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved")
+                print(
+                    f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved"
+                )
                 return
             paper_store.write_section(
-                conn, paper_hash, "logic",
+                conn,
+                paper_hash,
+                "logic",
                 self._format_md("Symbolic Logic Formulation", out),
             )
             if "logic" not in completed:
@@ -1175,12 +1221,18 @@ class PaperProcessor:
                 return
             print(f"     💻  C++ examples  (model: {code_model}) …")
             try:
-                out = self.backend.call(self._tag_prompt(PROMPTS["cpp"], capped), code_model)
+                out = self.backend.call(
+                    self._tag_prompt(PROMPTS["cpp"], capped), code_model
+                )
             except _ShutdownRequested:
-                print(f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved")
+                print(
+                    f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved"
+                )
                 return
             paper_store.write_section(
-                conn, paper_hash, "cpp",
+                conn,
+                paper_hash,
+                "cpp",
                 self._format_md("C++ Implementation Examples", out),
             )
             if "cpp" not in completed:
@@ -1198,7 +1250,9 @@ class PaperProcessor:
                     model,
                 )
             except _ShutdownRequested:
-                print(f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved")
+                print(
+                    f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved"
+                )
                 return
             diagrams = parse_diagrams(raw)
 
@@ -1215,9 +1269,13 @@ class PaperProcessor:
             else:
                 diagram_rows: list[tuple[str, str, str | None]] = []
                 for idx, (title, dot_src) in enumerate(diagrams, 1):
-                    dot_src     = ensure_neon_black(dot_src)
+                    dot_src = ensure_neon_black(dot_src)
                     svg_content = render_dot(dot_src)
-                    status      = "✓" if svg_content is not None else "✗ (dot saved, SVG render failed)"
+                    status = (
+                        "✓"
+                        if svg_content is not None
+                        else "✗ (dot saved, SVG render failed)"
+                    )
                     print(f"       {idx}. {title:<45} {status}")
                     diagram_rows.append((title, dot_src, svg_content))
                 paper_store.replace_diagrams(conn, paper_hash, diagram_rows)
@@ -1232,12 +1290,18 @@ class PaperProcessor:
                 return
             print("     💡  Extras / critical analysis …")
             try:
-                out = self.backend.call(self._tag_prompt(PROMPTS["extras"], capped), model)
+                out = self.backend.call(
+                    self._tag_prompt(PROMPTS["extras"], capped), model
+                )
             except _ShutdownRequested:
-                print(f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved")
+                print(
+                    f"     ⚡  Interrupted mid-section — {len(completed)} section(s) saved"
+                )
                 return
             paper_store.write_section(
-                conn, paper_hash, "extras",
+                conn,
+                paper_hash,
+                "extras",
                 self._format_md("Additional Insights", out),
             )
             if "extras" not in completed:
@@ -1257,7 +1321,7 @@ def list_status(papers_dir: Path, conn: sqlite3.Connection):
         return
 
     print(f"\n  {'Paper':<60}  {'Status'}")
-    print(f"  {'─'*60}  {'─'*30}")
+    print(f"  {'─' * 60}  {'─' * 30}")
     for pdf in pdfs:
         record = paper_store.load_paper_by_pdf_path(conn, str(pdf))
 
@@ -1267,7 +1331,7 @@ def list_status(papers_dir: Path, conn: sqlite3.Connection):
             status = f"✅  complete  [{record.model_used}]"
         else:
             missing = ALL_SECTIONS - set(record.sections_completed)
-            status  = f"⚠️   partial — missing: {', '.join(sorted(missing))}"
+            status = f"⚠️   partial — missing: {', '.join(sorted(missing))}"
 
         rel = pdf.relative_to(papers_dir).as_posix()
         name = rel[:58] + "…" if len(rel) > 58 else rel
@@ -1314,7 +1378,10 @@ def health_check_openclaw():
     try:
         r = subprocess.run(
             ["openclaw", "health"],
-            capture_output=True, text=True, timeout=10, check=False
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
         if r.returncode == 0:
             print("  🟢  OpenClaw gateway healthy")
@@ -1341,19 +1408,33 @@ def _print_dashboard_status():
             return False
 
     try:
-        cosmos_active = _sp.run(
-            ["systemctl", "is-active", "cosmos-dashboard"],
-            capture_output=True, text=True, timeout=1, check=False,
-        ).stdout.strip() == "active"
+        cosmos_active = (
+            _sp.run(
+                ["systemctl", "is-active", "cosmos-dashboard"],
+                capture_output=True,
+                text=True,
+                timeout=1,
+                check=False,
+            ).stdout.strip()
+            == "active"
+        )
     except Exception:
         cosmos_active = port_open(8686)
 
-    webgl_state = "up (:8585)" if port_open(8585) else "not running — see vram_wizard.py"
-    cosmos_state = "up (:8686, systemd)" if cosmos_active else "not running — sudo systemctl start cosmos-dashboard"
+    webgl_state = (
+        "up (:8585)" if port_open(8585) else "not running — see vram_wizard.py"
+    )
+    cosmos_state = (
+        "up (:8686, systemd)"
+        if cosmos_active
+        else "not running — sudo systemctl start cosmos-dashboard"
+    )
     print(f"  Dashboards: webgl.html {webgl_state}  |  CosmosGL {cosmos_state}")
 
 
-def _run_neo4j_importer(mode: str, lock: threading.Lock, timeout: int, db_path: str | None = None) -> None:
+def _run_neo4j_importer(
+    mode: str, lock: threading.Lock, timeout: int, db_path: str | None = None
+) -> None:
     """Checks if Neo4j is listening on port 7687 and runs neo4j_importer.py in the given mode.
 
     `mode="nodes"` merges Paper/Concept/Theorem/Algorithm/CodeSnippet/Diagram nodes only — fast,
@@ -1372,9 +1453,10 @@ def _run_neo4j_importer(mode: str, lock: threading.Lock, timeout: int, db_path: 
     try:
         import socket
         import subprocess
+
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.settimeout(0.5)
-            if s.connect_ex(('localhost', 7687)) == 0:
+            if s.connect_ex(("localhost", 7687)) == 0:
                 label = "node" if mode == "nodes" else "relationship"
                 print(f"\n  🔄 Syncing {label} data to Neo4j graph database...")
                 cmd = [sys.executable, "neo4j_viz/neo4j_importer.py", "--mode", mode]
@@ -1395,7 +1477,9 @@ def _run_neo4j_importer(mode: str, lock: threading.Lock, timeout: int, db_path: 
                     # bound — subprocess.run has no default timeout, so this used to
                     # hang the whole pipeline forever. Kill it and let the next
                     # periodic sync cycle pick up the backlog instead.
-                    print(f"  ⚠️  Neo4j {label} sync timed out after {timeout}s — skipped, will retry next cycle")
+                    print(
+                        f"  ⚠️  Neo4j {label} sync timed out after {timeout}s — skipped, will retry next cycle"
+                    )
     except Exception:
         pass
     finally:
@@ -1420,7 +1504,9 @@ def _periodic_node_sync_worker(db_path: str | None = None, interval: int = 300):
             time.sleep(1)
 
 
-def _periodic_relationship_sync_worker(db_path: str | None = None, interval: int = 1800):
+def _periodic_relationship_sync_worker(
+    db_path: str | None = None, interval: int = 1800
+):
     """Background thread: the expensive cross-link inference pass, decoupled onto its own
     30-minute cadence with a much longer timeout. See _run_neo4j_importer's docstring."""
     # Sleep a minute initially so the first node-sync cycle has something to hand off.
@@ -1430,7 +1516,9 @@ def _periodic_relationship_sync_worker(db_path: str | None = None, interval: int
         time.sleep(1)
 
     while not _shutdown.is_set():
-        _run_neo4j_importer("relationships", _relationship_sync_lock, timeout=900, db_path=db_path)
+        _run_neo4j_importer(
+            "relationships", _relationship_sync_lock, timeout=900, db_path=db_path
+        )
 
         for _ in range(interval):
             if _shutdown.is_set():
@@ -1452,7 +1540,11 @@ def _config_path() -> Path:
         return Path(os.path.expandvars(override)).expanduser()
 
     xdg_config = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(os.path.expandvars(xdg_config)).expanduser() if xdg_config else Path.home() / ".config"
+    base = (
+        Path(os.path.expandvars(xdg_config)).expanduser()
+        if xdg_config
+        else Path.home() / ".config"
+    )
     return base / "openclaw-paper-processor" / "config.json"
 
 
@@ -1473,7 +1565,9 @@ def _save_config(data: dict) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.write_text(
+            json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
         tmp.replace(path)
     except Exception as exc:
         print(f"  ⚠️   Could not save config {path}: {exc}", file=sys.stderr)
@@ -1566,7 +1660,9 @@ def main():
         """),
     )
     ap.add_argument(
-        "papers_dir", nargs="?", default=None,
+        "papers_dir",
+        nargs="?",
+        default=None,
         help=(
             "Directory containing PDF papers. If omitted, an interactive terminal "
             "prompts for it and remembers newly entered values as the next default "
@@ -1574,33 +1670,45 @@ def main():
         ),
     )
     ap.add_argument(
-        "--backend", choices=["ollama", "openclaw"], default="ollama",
+        "--backend",
+        choices=["ollama", "openclaw"],
+        default="ollama",
         help="LLM backend: 'ollama' (direct API) or 'openclaw' (agent CLI) [default: ollama]",
     )
     ap.add_argument(
-        "--model", default=None, metavar="MODEL",
+        "--model",
+        default=None,
+        metavar="MODEL",
         help="Force a specific model for all sections (overrides auto-selection)",
     )
     ap.add_argument(
-        "--paper", default=None, metavar="FILENAME",
+        "--paper",
+        default=None,
+        metavar="FILENAME",
         help="Process a single paper by filename (e.g. 'attention.pdf')",
     )
     ap.add_argument(
-        "--workers", type=int, default=1, metavar="N",
+        "--workers",
+        type=int,
+        default=1,
+        metavar="N",
         help="Parallel paper workers — keep at 1 unless papers are small (VRAM limit)",
     )
     ap.add_argument(
-        "--list", action="store_true",
+        "--list",
+        action="store_true",
         help="Show processing status for all papers and exit",
     )
     ap.add_argument(
-        "--reprocess", default=None,
+        "--reprocess",
+        default=None,
         choices=["summary", "logic", "cpp", "diagrams", "extras", "all"],
         metavar="SECTION",
         help="Re-run a specific section: summary|logic|cpp|diagrams|extras|all",
     )
     ap.add_argument(
-        "--override", action="store_true",
+        "--override",
+        action="store_true",
         help=(
             "Aggressively provision GPU before processing: evict all loaded "
             "Ollama models (keep_alive=0), and restart the ollama service if "
@@ -1608,75 +1716,105 @@ def main():
         ),
     )
     ap.add_argument(
-        "--verbose", "-v", action="store_true",
+        "--verbose",
+        "-v",
+        action="store_true",
         help="Extra debug output",
     )
     ap.add_argument(
-        "--ctx-tokens", type=int, default=32768,
+        "--ctx-tokens",
+        type=int,
+        default=32768,
         metavar="N",
         help="Ollama num_ctx for prose/logic/cpp/diagrams/extras calls "
-             "(the map-reduce chunk-summary step keeps its own smaller 16384 "
-             "regardless). Lower this to fit small-VRAM boxes: prompts are "
-             "capped at 45k chars (~11-12k tokens) so 16384 is comfortable "
-             "for most papers; the 6-diagram section is the biggest consumer "
-             "and may need more. [default: 32768]",
+        "(the map-reduce chunk-summary step keeps its own smaller 16384 "
+        "regardless). Lower this to fit small-VRAM boxes: prompts are "
+        "capped at 45k chars (~11-12k tokens) so 16384 is comfortable "
+        "for most papers; the 6-diagram section is the biggest consumer "
+        "and may need more. [default: 32768]",
     )
     ap.add_argument(
-        "--select-model", "-s", action="store_true",
+        "--select-model",
+        "-s",
+        action="store_true",
         help="Interactively choose the model (scrollable TUI over all local Ollama models) before processing (overrides auto-selection by page count)",
     )
     ap.add_argument(
-        "--code-model", default=None, metavar="MODEL",
+        "--code-model",
+        default=None,
+        metavar="MODEL",
         help="Force a specific model for C++ sections only (overrides the default of "
-             "reusing that paper's already-selected model)",
+        "reusing that paper's already-selected model)",
     )
     ap.add_argument(
-        "--select-code-model", "-c", action="store_true",
+        "--select-code-model",
+        "-c",
+        action="store_true",
         help="Interactively choose the C++ section model before processing",
     )
     ap.add_argument(
-        "--sort-batch", choices=["auto", "always", "never"], default="auto",
+        "--sort-batch",
+        choices=["auto", "always", "never"],
+        default="auto",
         metavar="MODE",
         help="Tier-sort the batch before processing to cut GPU model swaps: "
-             "'auto' (default) estimates scan cost from a sample and skips/prompts "
-             "if it exceeds --sort-budget-seconds; 'always' forces a full scan "
-             "regardless of size; 'never' disables sorting entirely.",
+        "'auto' (default) estimates scan cost from a sample and skips/prompts "
+        "if it exceeds --sort-budget-seconds; 'always' forces a full scan "
+        "regardless of size; 'never' disables sorting entirely.",
     )
     ap.add_argument(
-        "--sort-budget-seconds", type=float, default=SORT_PROBE_BUDGET_SECONDS,
+        "--sort-budget-seconds",
+        type=float,
+        default=SORT_PROBE_BUDGET_SECONDS,
         metavar="SEC",
         help=f"In --sort-batch=auto mode, the estimated scan-time threshold above "
-             f"which sorting is skipped (or the user is prompted at a TTY) "
-             f"[default: {SORT_PROBE_BUDGET_SECONDS}]",
+        f"which sorting is skipped (or the user is prompted at a TTY) "
+        f"[default: {SORT_PROBE_BUDGET_SECONDS}]",
     )
     ap.add_argument(
-        "--ocr", choices=["auto", "always", "never"], default="auto", metavar="MODE",
+        "--ocr",
+        choices=["auto", "always", "never"],
+        default="auto",
+        metavar="MODE",
         help="OCR fallback for scanned PDFs: auto (OCR low-text pages), "
-             "always (OCR every page), never (disable) [default: auto]",
+        "always (OCR every page), never (disable) [default: auto]",
     )
     ap.add_argument(
-        "--ocr-min-chars", type=int, default=DEFAULT_MIN_CHARS, metavar="N",
+        "--ocr-min-chars",
+        type=int,
+        default=DEFAULT_MIN_CHARS,
+        metavar="N",
         help=f"Pages with fewer than N native chars are OCR'd in auto mode "
-             f"[default: {DEFAULT_MIN_CHARS}]",
+        f"[default: {DEFAULT_MIN_CHARS}]",
     )
     ap.add_argument(
-        "--ocr-dpi", type=int, default=DEFAULT_DPI, metavar="DPI",
+        "--ocr-dpi",
+        type=int,
+        default=DEFAULT_DPI,
+        metavar="DPI",
         help=f"Rasterisation DPI passed to Tesseract [default: {DEFAULT_DPI}]",
     )
     ap.add_argument(
-        "--ocr-lang", default=DEFAULT_LANG, metavar="LANG",
+        "--ocr-lang",
+        default=DEFAULT_LANG,
+        metavar="LANG",
         help=f"Tesseract language pack(s), e.g. 'eng' or 'eng+deu' [default: {DEFAULT_LANG}]",
     )
     ap.add_argument(
-        "--ocr-max-pages", type=int, default=DEFAULT_OCR_MAX_PAGES, metavar="N",
+        "--ocr-max-pages",
+        type=int,
+        default=DEFAULT_OCR_MAX_PAGES,
+        metavar="N",
         help="Cap fresh OCR rasterisations per document; further low-text pages "
-             "fall back to native text (cached pages are free). 0 = unlimited "
-             f"[default: {DEFAULT_OCR_MAX_PAGES}]",
+        "fall back to native text (cached pages are free). 0 = unlimited "
+        f"[default: {DEFAULT_OCR_MAX_PAGES}]",
     )
     ap.add_argument(
-        "--db-path", default=None, metavar="PATH",
+        "--db-path",
+        default=None,
+        metavar="PATH",
         help="Path to the shared SQLite database. Overrides the PAPER_PROCESSOR_DB "
-             f"env var and the default ({paper_store.DEFAULT_DB_PATH}).",
+        f"env var and the default ({paper_store.DEFAULT_DB_PATH}).",
     )
     args = ap.parse_args()
 
@@ -1698,7 +1836,7 @@ def main():
 
     # ── Health check ───────────────────────────────────────────────────────
     print("\n  🦞  OpenClaw Paper Processor")
-    print(f"  {'─'*40}")
+    print(f"  {'─' * 40}")
     ok = health_check_ollama() if args.backend == "ollama" else health_check_openclaw()
     if not ok:
         sys.exit(1)
@@ -1723,7 +1861,9 @@ def main():
         except Exception:
             all_models = []
         if all_models:
-            picked = prompt_model_selection_tui(all_models, "Select model", default_name)
+            picked = prompt_model_selection_tui(
+                all_models, "Select model", default_name
+            )
             if picked:
                 return picked
         return prompt_model_selection(curated)  # fallback: numbered curated menu
@@ -1739,10 +1879,13 @@ def main():
             print("  C++ / code section model:")
             args.code_model = _choose_model(CODE_MODEL, KNOWN_GOOD_CODE_MODELS)
         else:
-            print("[warn] --select-code-model ignored (stdin is not a TTY)", file=sys.stderr)
+            print(
+                "[warn] --select-code-model ignored (stdin is not a TTY)",
+                file=sys.stderr,
+            )
 
     default_model = args.model or MODEL_TIERS["xl_quality"]
-    backend       = Backend(args.backend, default_model, default_ctx_tokens=args.ctx_tokens)
+    backend = Backend(args.backend, default_model, default_ctx_tokens=args.ctx_tokens)
 
     print(f"  Backend   : {args.backend}")
     print(f"  Directory : {papers_dir}")
@@ -1762,7 +1905,9 @@ def main():
             elif len(matches) > 1:
                 sys.exit(
                     f"❌  Ambiguous --paper '{args.paper}' — {len(matches)} matches:\n    "
-                    + "\n    ".join(str(m.relative_to(papers_dir)) for m in matches[:10])
+                    + "\n    ".join(
+                        str(m.relative_to(papers_dir)) for m in matches[:10]
+                    )
                 )
             else:
                 sys.exit(f"❌  File not found: {target}")
@@ -1833,32 +1978,32 @@ def main():
     print()
 
     processor = PaperProcessor(
-        papers_dir   = papers_dir,
-        backend      = backend,
-        db_path      = db_path,
-        forced_model      = args.model,
-        forced_code_model = args.code_model,
-        reprocess         = args.reprocess,
-        verbose      = args.verbose,
-        ocr_mode      = args.ocr,
-        ocr_min_chars = args.ocr_min_chars,
-        ocr_dpi       = args.ocr_dpi,
-        ocr_lang      = args.ocr_lang,
-        ocr_max_pages = args.ocr_max_pages or None,  # 0 → unlimited
+        papers_dir=papers_dir,
+        backend=backend,
+        db_path=db_path,
+        forced_model=args.model,
+        forced_code_model=args.code_model,
+        reprocess=args.reprocess,
+        verbose=args.verbose,
+        ocr_mode=args.ocr,
+        ocr_min_chars=args.ocr_min_chars,
+        ocr_dpi=args.ocr_dpi,
+        ocr_lang=args.ocr_lang,
+        ocr_max_pages=args.ocr_max_pages or None,  # 0 → unlimited
     )
 
     # ── Spawn periodic database sync background threads ──────────────────────
     node_sync_thread = threading.Thread(
         target=_periodic_node_sync_worker,
         args=(str(db_path), 300),  # fast node MERGE every 5 minutes / 300 seconds
-        daemon=True
+        daemon=True,
     )
     node_sync_thread.start()
 
     relationship_sync_thread = threading.Thread(
         target=_periodic_relationship_sync_worker,
         args=(str(db_path), 1800),  # slow relationship inference every 30 minutes
-        daemon=True
+        daemon=True,
     )
     relationship_sync_thread.start()
 
@@ -1872,8 +2017,9 @@ def main():
             futures = {pool.submit(processor.process, pdf): pdf for pdf in pdfs}
             remaining = set(futures)
             while remaining:
-                done, remaining = wait(remaining, timeout=2.0,
-                                       return_when=FIRST_COMPLETED)
+                done, remaining = wait(
+                    remaining, timeout=2.0, return_when=FIRST_COMPLETED
+                )
                 for fut in done:
                     pdf = futures[fut]
                     try:
@@ -1885,7 +2031,9 @@ def main():
                         errors.append(msg)
                         print(f"  ❌  {msg}")
                         if "timed out" in str(exc).lower():
-                            print("  🔄  Timeout detected — restarting Ollama to unblock next paper …")
+                            print(
+                                "  🔄  Timeout detected — restarting Ollama to unblock next paper …"
+                            )
                             _ollama_restart_service()
                 if _shutdown.is_set():
                     print(f"  ⚡  Cancelling {len(remaining)} pending paper(s) …")
@@ -1895,7 +2043,9 @@ def main():
     else:
         for pdf in pdfs:
             if _shutdown.is_set():
-                print(f"  ⚡  Shutdown — skipping remaining {len(pdfs) - pdfs.index(pdf)} paper(s)")
+                print(
+                    f"  ⚡  Shutdown — skipping remaining {len(pdfs) - pdfs.index(pdf)} paper(s)"
+                )
                 break
             try:
                 processor.process(pdf)
@@ -1906,7 +2056,9 @@ def main():
                 errors.append(msg)
                 print(f"  ❌  {msg}")
                 if "timed out" in str(exc).lower():
-                    print("  🔄  Timeout detected — restarting Ollama to unblock next paper …")
+                    print(
+                        "  🔄  Timeout detected — restarting Ollama to unblock next paper …"
+                    )
                     _ollama_restart_service()
 
     # Auto-sync results to Neo4j Graph DB if it is running — final node sync
@@ -1914,17 +2066,19 @@ def main():
     # when the whole corpus run ends, even though the two run on different
     # cadences while the pipeline is active.
     _run_neo4j_importer("nodes", _node_sync_lock, timeout=120, db_path=str(db_path))
-    _run_neo4j_importer("relationships", _relationship_sync_lock, timeout=900, db_path=str(db_path))
+    _run_neo4j_importer(
+        "relationships", _relationship_sync_lock, timeout=900, db_path=str(db_path)
+    )
 
     # ── Summary ────────────────────────────────────────────────────────────
-    print(f"\n{'═'*64}")
+    print(f"\n{'═' * 64}")
     succeeded = len(pdfs) - len(errors)
     print(f"  ✅  {succeeded}/{len(pdfs)} papers processed successfully")
     if errors:
         print(f"  ❌  {len(errors)} error(s):")
         for e in errors:
             print(f"       • {e}")
-    print(f"{'═'*64}\n")
+    print(f"{'═' * 64}\n")
 
 
 if __name__ == "__main__":

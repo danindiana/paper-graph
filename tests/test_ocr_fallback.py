@@ -8,6 +8,7 @@ runners while still exercising the real path on a dev box.
 
 Run:  pytest tests/test_ocr_fallback.py -v
 """
+
 import sys
 from pathlib import Path
 
@@ -53,9 +54,7 @@ def scanned_pdf(tmp_path) -> Path:
     # "Attention" -> "Atte ntion"). Use a real scalable font at a legible
     # size so Tesseract has something realistic to read.
     try:
-        font = ImageFont.truetype(
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28
-        )
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
     except OSError:
         font = ImageFont.load_default()
 
@@ -128,7 +127,9 @@ def test_ocr_cache_hit(scanned_pdf):
     h = "cafebabecafebabe"
 
     _, s1 = ocr.extract_pages_with_ocr(
-        scanned_pdf, mode="auto", paper_hash=h,
+        scanned_pdf,
+        mode="auto",
+        paper_hash=h,
         cache_reader=cache.get,
         cache_writer=lambda idx, text: cache.__setitem__(idx, text),
     )
@@ -136,7 +137,9 @@ def test_ocr_cache_hit(scanned_pdf):
     assert cache
 
     _, s2 = ocr.extract_pages_with_ocr(
-        scanned_pdf, mode="auto", paper_hash=h,
+        scanned_pdf,
+        mode="auto",
+        paper_hash=h,
         cache_reader=cache.get,
         cache_writer=lambda idx, text: cache.__setitem__(idx, text),
     )

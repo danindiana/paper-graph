@@ -4,6 +4,7 @@ old per-paper _processed/<slug>/{metadata.json,*.md,diagrams/} file tree.
 
 Run:  pytest tests/test_paper_store.py -v
 """
+
 import importlib
 import sys
 from pathlib import Path
@@ -141,8 +142,12 @@ def test_write_section_rejects_unknown_section(conn):
 def test_replace_diagrams_purges_stale_entries(conn):
     _make_paper(conn)
     paper_store.replace_diagrams(
-        conn, "h1",
-        [("First", "digraph{a->b}", "<svg>1</svg>"), ("Second", "digraph{c->d}", "<svg>2</svg>")],
+        conn,
+        "h1",
+        [
+            ("First", "digraph{a->b}", "<svg>1</svg>"),
+            ("Second", "digraph{c->d}", "<svg>2</svg>"),
+        ],
     )
     diagrams = paper_store.load_diagrams(conn, "h1")
     assert [d.idx for d in diagrams] == [1, 2]
@@ -157,7 +162,9 @@ def test_replace_diagrams_purges_stale_entries(conn):
 
 def test_get_diagram_svg(conn):
     _make_paper(conn)
-    paper_store.replace_diagrams(conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")])
+    paper_store.replace_diagrams(
+        conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")]
+    )
     assert paper_store.get_diagram_svg(conn, "h1", 1) == ("First", "<svg>1</svg>")
     assert paper_store.get_diagram_svg(conn, "h1", 2) is None  # no idx 2
 
@@ -170,7 +177,9 @@ def test_get_diagram_svg_returns_none_when_render_failed(conn):
 
 def test_write_diagrams_raw_output_does_not_purge_existing_diagrams(conn):
     _make_paper(conn)
-    paper_store.replace_diagrams(conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")])
+    paper_store.replace_diagrams(
+        conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")]
+    )
     paper_store.write_diagrams_raw_output(conn, "h1", "unparseable LLM output")
 
     diagrams = paper_store.load_diagrams(conn, "h1")
@@ -182,7 +191,9 @@ def test_write_diagrams_raw_output_does_not_purge_existing_diagrams(conn):
 def test_replace_diagrams_clears_stale_raw_output(conn):
     _make_paper(conn)
     paper_store.write_diagrams_raw_output(conn, "h1", "unparseable LLM output")
-    paper_store.replace_diagrams(conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")])
+    paper_store.replace_diagrams(
+        conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")]
+    )
     record = paper_store.load_paper(conn, "h1")
     assert record.diagrams_raw_output is None
 
@@ -202,7 +213,9 @@ def test_clear_section_markdown(conn):
 
 def test_clear_section_diagrams(conn):
     _make_paper(conn)
-    paper_store.replace_diagrams(conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")])
+    paper_store.replace_diagrams(
+        conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")]
+    )
     paper_store.mark_section_complete(conn, "h1", "diagrams")
 
     paper_store.clear_section(conn, "h1", "diagrams")
@@ -216,7 +229,9 @@ def test_clear_section_all_keeps_the_row(conn):
     _make_paper(conn)
     paper_store.write_section(conn, "h1", "summary", "s")
     paper_store.write_section(conn, "h1", "extras", "e")
-    paper_store.replace_diagrams(conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")])
+    paper_store.replace_diagrams(
+        conn, "h1", [("First", "digraph{a->b}", "<svg>1</svg>")]
+    )
 
     paper_store.clear_section(conn, "h1", "all")
     record = paper_store.load_paper(conn, "h1")
@@ -293,5 +308,8 @@ def test_iter_papers_for_sync_skips_already_synced_unchanged_hash(conn):
     _make_paper(conn, paper_hash="h1")
     _make_paper(conn, paper_hash="h2")
     since = {"h1": "h1"}  # h1 already synced at its current hash; h2 is new
-    hashes = {r.paper_hash for r in paper_store.iter_papers_for_sync(conn, since_hash_map=since)}
+    hashes = {
+        r.paper_hash
+        for r in paper_store.iter_papers_for_sync(conn, since_hash_map=since)
+    }
     assert hashes == {"h2"}

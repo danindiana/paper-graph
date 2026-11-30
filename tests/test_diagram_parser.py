@@ -11,6 +11,7 @@ Unlike the importer parsers, these are reasonably robust (parse_diagrams has a
 fallback, ensure_neon_black is idempotent). This suite pins that good behaviour
 so a future refactor can't silently regress it.
 """
+
 import sys
 from pathlib import Path
 
@@ -18,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-pytest.importorskip("fitz")          # paper_processor imports pymupdf at module load
+pytest.importorskip("fitz")  # paper_processor imports pymupdf at module load
 pytest.importorskip("requests")
 
 import paper_processor as pp
@@ -66,14 +67,11 @@ class TestParseDiagramsFencedFallback:
         raw = "```dot\ndigraph G { a -> b; }\n```"
         out = pp.parse_diagrams(raw)
         assert len(out) == 1
-        assert out[0][0] == "diagram_01"          # auto-numbered title
+        assert out[0][0] == "diagram_01"  # auto-numbered title
         assert out[0][1].startswith("digraph G")
 
     def test_graphviz_fence_and_plain_fence(self):
-        raw = (
-            "```graphviz\ndigraph G { a -> b; }\n```\n"
-            "```\ngraph H { c -- d; }\n```"
-        )
+        raw = "```graphviz\ndigraph G { a -> b; }\n```\n```\ngraph H { c -- d; }\n```"
         out = pp.parse_diagrams(raw)
         assert [t for t, _ in out] == ["diagram_01", "diagram_02"]
 
@@ -97,7 +95,7 @@ class TestEnsureNeonBlack:
     def test_injects_when_missing(self):
         out = pp.ensure_neon_black("digraph G { a -> b; }")
         assert "bgcolor" in out
-        assert "#00FF41" in out                   # neon accent applied
+        assert "#00FF41" in out  # neon accent applied
 
     def test_idempotent(self):
         once = pp.ensure_neon_black("digraph G { a -> b; }")
@@ -106,7 +104,7 @@ class TestEnsureNeonBlack:
 
     def test_respects_existing_bgcolor(self):
         src = 'digraph G { graph [bgcolor="white"]; a -> b; }'
-        assert pp.ensure_neon_black(src) == src    # untouched
+        assert pp.ensure_neon_black(src) == src  # untouched
 
     def test_handles_undirected_graph(self):
         out = pp.ensure_neon_black("graph H { c -- d; }")

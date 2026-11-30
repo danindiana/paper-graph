@@ -23,6 +23,7 @@ Excluded on purpose: pdf_downloader/.../pdfs/_processed (stub — sampled
 folders have no metadata.json/no real output) and the /mnt/sdf1 OS backup
 snapshot copies (already a backup of a past state, not live output).
 """
+
 import json
 import subprocess
 import sys
@@ -38,11 +39,23 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # (path, source_corpus label, has_real_metadata)
 REAL_TREES: list[tuple[Path, str, bool]] = [
     (HOME / "Documents/AI-ML_Papers/_processed", "AI-ML_Papers", True),
-    (HOME / "Documents/AI-ML_Papers/transformers/_processed", "AI-ML_Papers/transformers", True),
-    (HOME / "Documents/AI-ML_Papers/nanobots/_processed", "AI-ML_Papers/nanobots", True),
+    (
+        HOME / "Documents/AI-ML_Papers/transformers/_processed",
+        "AI-ML_Papers/transformers",
+        True,
+    ),
+    (
+        HOME / "Documents/AI-ML_Papers/nanobots/_processed",
+        "AI-ML_Papers/nanobots",
+        True,
+    ),
     (HOME / "Documents/AI-ML_Papers/EBF/_processed", "AI-ML_Papers/EBF", True),
     (HOME / "Documents/computers/_processed", "Documents/computers", True),
-    (HOME / "Documents/computer science/_processed", "Documents/computer science", True),
+    (
+        HOME / "Documents/computer science/_processed",
+        "Documents/computer science",
+        True,
+    ),
     (HOME / "Documents/_processed", "Documents", True),
     (REPO_ROOT / "fork_2026-05-09T184929Z/_processed", "fork_2026-05-09T184929Z", True),
 ]
@@ -52,7 +65,10 @@ REAL_TREES: list[tuple[Path, str, bool]] = [
 # migrated as an independent source of paper_hash identity.
 VAULT_TREES: list[tuple[Path, str]] = [
     (HOME / "tolaria-aiml-vault/_processed", "tolaria-aiml-vault"),
-    (HOME / "tolaria-aiml-vault/transformers/_processed", "tolaria-aiml-vault/transformers"),
+    (
+        HOME / "tolaria-aiml-vault/transformers/_processed",
+        "tolaria-aiml-vault/transformers",
+    ),
     (HOME / "tolaria-aiml-vault/nanobots/_processed", "tolaria-aiml-vault/nanobots"),
     (HOME / "tolaria-aiml-vault/EBF/_processed", "tolaria-aiml-vault/EBF"),
 ]
@@ -129,7 +145,11 @@ def migrate_real_tree(
                     f"({existing.processed_at}) over {source_corpus} ({incoming_processed_at})"
                 )
             continue
-        if existing and existing.source_corpus and existing.source_corpus != source_corpus:
+        if (
+            existing
+            and existing.source_corpus
+            and existing.source_corpus != source_corpus
+        ):
             conflicts.append(
                 f"{paper_hash}: {source_corpus} ({incoming_processed_at}) "
                 f"overwrote {existing.source_corpus} ({existing.processed_at})"
@@ -162,7 +182,9 @@ def migrate_real_tree(
                 title = dot_file.stem[3:].replace("_", " ").title()
                 dot_src = dot_file.read_text(encoding="utf-8")
                 svg_file = dot_file.with_suffix(".svg")
-                svg_content = svg_file.read_text(encoding="utf-8") if svg_file.exists() else None
+                svg_content = (
+                    svg_file.read_text(encoding="utf-8") if svg_file.exists() else None
+                )
                 rows.append((title, dot_src, svg_content))
             if rows:
                 paper_store.replace_diagrams(conn, paper_hash, rows)
@@ -233,14 +255,18 @@ def main():
     total_matched = 0
     all_orphans: list[str] = []
     for tree_path, source_corpus in VAULT_TREES:
-        matched, orphans = reconcile_vault_tree(tree_path, source_corpus, all_slug_to_hash)
+        matched, orphans = reconcile_vault_tree(
+            tree_path, source_corpus, all_slug_to_hash
+        )
         total_matched += matched
         all_orphans.extend(orphans)
         print(f"  {source_corpus}: {matched} matched, {len(orphans)} orphan(s)")
 
     if all_orphans:
-        print(f"\n⚠️  {len(all_orphans)} vault entries have no matching source elsewhere "
-              f"(no PDF/hash available — NOT migrated, needs manual review):")
+        print(
+            f"\n⚠️  {len(all_orphans)} vault entries have no matching source elsewhere "
+            f"(no PDF/hash available — NOT migrated, needs manual review):"
+        )
         for o in all_orphans:
             print(f"    - {o}")
 

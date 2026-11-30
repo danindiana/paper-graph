@@ -21,6 +21,7 @@ This suite does three jobs:
 The Neo4j driver is stubbed so these run with no database and no `neo4j`
 package installed (CI-friendly).
 """
+
 import sys
 import types
 from pathlib import Path
@@ -99,30 +100,36 @@ class TestParseLogicDefinitions:
     def test_theorems_use_identical_shape(self):
         text = "- **Convergence**: the loss tends to a minimum."
         out = imp.parse_logic_theorems(text)
-        assert out == [{"name": "Convergence", "statement": "the loss tends to a minimum."}]
+        assert out == [
+            {"name": "Convergence", "statement": "the loss tends to a minimum."}
+        ]
 
     def test_empty_and_prose_yield_nothing(self):
         assert imp.parse_logic_definitions("") == []
         assert imp.parse_logic_definitions("Just a paragraph with no bullets.") == []
 
     # ── Documented brittleness: realistic LLM drift silently extracts nothing ──
-    @pytest.mark.xfail(reason="known brittleness: single-asterisk emphasis not matched",
-                       strict=True)
+    @pytest.mark.xfail(
+        reason="known brittleness: single-asterisk emphasis not matched", strict=True
+    )
     def test_drift_single_asterisk(self):
         assert imp.parse_logic_definitions("- *Tensor*: an array.")
 
-    @pytest.mark.xfail(reason="known brittleness: em-dash separator not matched",
-                       strict=True)
+    @pytest.mark.xfail(
+        reason="known brittleness: em-dash separator not matched", strict=True
+    )
     def test_drift_emdash_separator(self):
         assert imp.parse_logic_definitions("- **Tensor** — an array.")
 
-    @pytest.mark.xfail(reason="known brittleness: numbered list not matched",
-                       strict=True)
+    @pytest.mark.xfail(
+        reason="known brittleness: numbered list not matched", strict=True
+    )
     def test_drift_numbered_list(self):
         assert imp.parse_logic_definitions("1. **Tensor**: an array.")
 
-    @pytest.mark.xfail(reason="known brittleness: asterisk/plus bullets not matched",
-                       strict=True)
+    @pytest.mark.xfail(
+        reason="known brittleness: asterisk/plus bullets not matched", strict=True
+    )
     def test_drift_asterisk_bullet(self):
         assert imp.parse_logic_definitions("* **Tensor**: an array.")
 
@@ -156,9 +163,9 @@ class TestParseLogicAlgorithms:
         )
         out = imp.parse_logic_algorithms(text)
         names = [a["name"] for a in out]
-        assert "Invariant" not in names                 # no junk node
-        assert len(out) == 1                            # exactly one algorithm
-        assert out[0]["invariant"] != ""                # invariant attached
+        assert "Invariant" not in names  # no junk node
+        assert len(out) == 1  # exactly one algorithm
+        assert out[0]["invariant"] != ""  # invariant attached
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -183,15 +190,20 @@ class TestParseCppExamples:
 
     # ── Documented brittleness: the cpp PROMPT never mandates "### Example N:" ──
     # so a model that uses any other heading style yields zero CodeSnippet nodes.
-    @pytest.mark.xfail(reason="known brittleness: requires literal '### Example N:' heading",
-                       strict=True)
+    @pytest.mark.xfail(
+        reason="known brittleness: requires literal '### Example N:' heading",
+        strict=True,
+    )
     def test_drift_h2_heading(self):
         assert imp.parse_cpp_examples("## Attention\n```cpp\nint main(){}\n```\n")
 
-    @pytest.mark.xfail(reason="known brittleness: 'Example N -' (dash) not matched",
-                       strict=True)
+    @pytest.mark.xfail(
+        reason="known brittleness: 'Example N -' (dash) not matched", strict=True
+    )
     def test_drift_dash_not_colon(self):
-        assert imp.parse_cpp_examples("### Example 1 - Attention\n```cpp\nint x;\n```\n")
+        assert imp.parse_cpp_examples(
+            "### Example 1 - Attention\n```cpp\nint x;\n```\n"
+        )
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -254,7 +266,9 @@ class TestSanitizeItems:
     paper in that run. These must be dropped/coerced, not raise."""
 
     def test_drops_non_dict_items(self):
-        assert imp._sanitize_items(["a bare string", 123, None, {"name": "ok"}]) == [{"name": "ok"}]
+        assert imp._sanitize_items(["a bare string", 123, None, {"name": "ok"}]) == [
+            {"name": "ok"}
+        ]
 
     def test_non_list_input_yields_empty_list(self):
         assert imp._sanitize_items("not a list") == []

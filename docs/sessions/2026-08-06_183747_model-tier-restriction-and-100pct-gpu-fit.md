@@ -26,14 +26,14 @@ lookup dicts and the page-count routing table:
 
 ```python
 MODEL_TIERS = {
-    "xl_quality":   "gemma4:26b-a4b-it-q4_K_M",     # MoE a4b (~17 GB) — default, fast
-    "xl_reason":    "nemotron3:33b",                # ~27 GB — strong chain-of-thought
+    "xl_quality": "gemma4:26b-a4b-it-q4_K_M",  # MoE a4b (~17 GB) — default, fast
+    "xl_reason": "nemotron3:33b",  # ~27 GB — strong chain-of-thought
 }
 
 TIER_BY_PAGES: List[Tuple[int, str]] = [
-    (35,  "xl_quality"),    # short-to-standard paper — fast, lighter model
-    (200, "xl_reason"),     # long paper — chunked context benefits from stronger reasoning
-    (999, "xl_quality"),    # very large book → lighter model, stays GPU-resident
+    (35, "xl_quality"),  # short-to-standard paper — fast, lighter model
+    (200, "xl_reason"),  # long paper — chunked context benefits from stronger reasoning
+    (999, "xl_quality"),  # very large book → lighter model, stays GPU-resident
 ]
 ```
 

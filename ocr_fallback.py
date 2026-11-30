@@ -36,9 +36,9 @@ from pathlib import Path
 import pymupdf as fitz  # `import fitz` alias is deprecated as of pymupdf 1.28
 
 # ── Tunable defaults (overridable via CLI / kwargs) ─────────────────────────
-DEFAULT_MIN_CHARS = 100   # a page with fewer stripped chars is "probably scanned"
-DEFAULT_DPI       = 300   # rasterisation DPI handed to Tesseract
-DEFAULT_LANG      = "eng" # Tesseract language pack(s), e.g. "eng" or "eng+deu"
+DEFAULT_MIN_CHARS = 100  # a page with fewer stripped chars is "probably scanned"
+DEFAULT_DPI = 300  # rasterisation DPI handed to Tesseract
+DEFAULT_LANG = "eng"  # Tesseract language pack(s), e.g. "eng" or "eng+deu"
 
 
 # Common Ubuntu / macOS tessdata locations, in priority order.
@@ -55,14 +55,15 @@ _TESSDATA_CANDIDATES = (
 @dataclass
 class OcrStats:
     """Per-document OCR accounting, surfaced to the caller for logging."""
-    total_pages:   int  = 0
-    ocr_pages:     int  = 0   # pages actually OCR'd this run
-    cached_pages:  int  = 0   # pages served from the OCR cache
-    native_pages:  int  = 0   # pages that had a usable native text layer
-    skipped_blank: int  = 0   # pages still empty even after OCR (or OCR off)
-    ocr_capped:    int  = 0   # pages that wanted OCR but hit the per-doc budget
-    ocr_used:      bool = False
-    notes:         list[str] = field(default_factory=list)
+
+    total_pages: int = 0
+    ocr_pages: int = 0  # pages actually OCR'd this run
+    cached_pages: int = 0  # pages served from the OCR cache
+    native_pages: int = 0  # pages that had a usable native text layer
+    skipped_blank: int = 0  # pages still empty even after OCR (or OCR off)
+    ocr_capped: int = 0  # pages that wanted OCR but hit the per-doc budget
+    ocr_used: bool = False
+    notes: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         if not self.ocr_used and self.ocr_pages == 0 and self.cached_pages == 0:
@@ -106,7 +107,8 @@ def ocr_available(lang: str = DEFAULT_LANG) -> tuple[bool, str]:
 
     # Verify each requested language pack is present.
     missing = [
-        code for code in lang.split("+")
+        code
+        for code in lang.split("+")
         if not os.path.isfile(os.path.join(tessdata, f"{code}.traineddata"))
     ]
     if missing:
@@ -237,6 +239,7 @@ def extract_pages_with_ocr(
 # ── Manual smoke test:  python3 ocr_fallback.py some.pdf ────────────────────--
 if __name__ == "__main__":
     import sys
+
     if len(sys.argv) < 2:
         ok, detail = ocr_available()
         print(f"OCR available: {ok}  ({detail})")
