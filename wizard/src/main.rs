@@ -54,6 +54,18 @@ const VENV_PYTHON: &str = "/home/jeb/programs/python_programs/venv/bin/python";
 const OLLAMA_URL: &str = "http://localhost:11434";
 const TAB_TITLES: &[&str] = &["Overview", "Scan", "Config", "Run", "Help"];
 
+// Every known entry point for the pipeline, across this repo's forked
+// variants — matched against full command lines so a process started
+// outside this TUI (nohup, another terminal, a cron job, ...) is still
+// detected rather than only ones this TUI itself spawned.
+const PIPELINE_SCRIPT_NAMES: &[&str] = &[
+    "paper_processor.py",
+    "paper_proc_smrtevict.py",
+    "paper_processor_dir.py",
+    "vram_resident_processor.py",
+    "paper_proc_live.py",
+];
+
 // ──────────────────────────────────────────────────────────────────────
 // Known-good model lists (mirrors paper_processor.py KNOWN_GOOD_* lists)
 // ──────────────────────────────────────────────────────────────────────
@@ -207,6 +219,10 @@ struct Health {
     gpu_info: String,
     python_ok: bool,
     last_checked: Option<Instant>,
+    /// (pid, script name) for every matching pipeline process found running
+    /// system-wide that this TUI did NOT itself launch — e.g. started via
+    /// `nohup ... &` from a shell, or by another terminal/session entirely.
+    external_pipeline: Vec<(u32, String)>,
 }
 
 impl Default for Health {
@@ -218,6 +234,7 @@ impl Default for Health {
             gpu_info: String::from("(not probed yet)"),
             python_ok: false,
             last_checked: None,
+            external_pipeline: Vec::new(),
         }
     }
 }
@@ -275,7 +292,7 @@ fn main() -> Result<()> {
     let mut terminal = Terminal::new(backend)?;
 
     let mut app = App::new();
-    probe_health(&mut app.health);
+    probe_health(&mut app.health, None);
 
     let res = run_app(&mut terminal, &mut app);
 
@@ -430,7 +447,8 @@ fn handle_key(app: &mut App, k: KeyEvent) -> Result<()> {
             return Ok(());
         }
         (KeyCode::F(5), _) => {
-            probe_health(&mut app.health);
+            let own_child_pid = app.run.lock().unwrap().child.as_ref().map(|c| c.id());
+            probe_health(&mut app.health, own_child_pid);
             app.status_msg = "Health re-probed.".into();
             return Ok(());
         }
@@ -890,7 +908,7 @@ fn find_processor_script() -> PathBuf {
     PathBuf::from(PROCESSOR_PY)
 }
 
-fn probe_health(h: &mut Health) {
+fn probe_health(h: &mut Health, own_child_pid: Option<u32>) {
     h.last_checked = Some(Instant::now());
     // Ollama
     h.ollama_ok = false;
@@ -955,6 +973,34 @@ fn probe_health(h: &mut Health) {
         .map(|s| s.success())
         .unwrap_or(false);
     h.python_ok = script_found && deps_ok;
+    h.external_pipeline = detect_external_pipeline_processes(own_child_pid);
+}
+
+/// Scans system-wide (not just this TUI's own tracked child) for any
+/// process whose full command line matches a known pipeline entry point.
+/// Uses `pgrep -f`, which is the simplest portable way to do this without
+/// hand-rolling a /proc walk — every target is a Linux-only dev tool
+/// already, so the dependency is harmless.
+fn detect_external_pipeline_processes(own_child_pid: Option<u32>) -> Vec<(u32, String)> {
+    let mut found: Vec<(u32, String)> = Vec::new();
+    for name in PIPELINE_SCRIPT_NAMES {
+        let Ok(out) = Command::new("pgrep").args(["-f", name]).output() else {
+            continue;
+        };
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let Ok(pid) = line.trim().parse::<u32>() else {
+                continue;
+            };
+            if Some(pid) == own_child_pid {
+                continue;
+            }
+            if !found.iter().any(|(p, _)| *p == pid) {
+                found.push((pid, (*name).to_string()));
+            }
+        }
+    }
+    found.sort_by_key(|(pid, _)| *pid);
+    found
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -1131,6 +1177,30 @@ fn draw_overview(f: &mut Frame, app: &App, area: Rect) {
             .lines()
             .map(|l| Line::from(Span::styled(l.to_string(), Style::default().fg(NEON_CYAN)))),
     )
+    .chain(std::iter::once(Line::from("")))
+    .chain(std::iter::once(Line::from(Span::styled(
+        "Pipeline process (system-wide):",
+        Style::default().fg(NEON_ORANGE),
+    ))))
+    .chain(if h.external_pipeline.is_empty() {
+        vec![Line::from(vec![
+            icon(true),
+            Span::raw("  none detected outside this TUI"),
+        ])]
+    } else {
+        h.external_pipeline
+            .iter()
+            .map(|(pid, script)| {
+                Line::from(vec![
+                    Span::styled("⚠", Style::default().fg(NEON_YELLOW)),
+                    Span::raw(format!(
+                        "  PID {:<7} {}  (not launched by this TUI — nohup/other session?)",
+                        pid, script
+                    )),
+                ])
+            })
+            .collect::<Vec<_>>()
+    })
     .chain(std::iter::once(Line::from("")))
     .chain(std::iter::once(Line::from(Span::styled(
         "Press F5 to re-probe.",
@@ -1364,6 +1434,10 @@ fn draw_run(f: &mut Frame, app: &App, area: Rect) {
         .map(|t| t.elapsed().as_secs())
         .unwrap_or(0);
     let (h, m, s) = (elapsed / 3600, (elapsed / 60) % 60, elapsed % 60);
+    // An external match only matters when this TUI has no child of its own —
+    // if we launched it, `rs.child` already covers it (and excludes it from
+    // `external_pipeline` by pid, see detect_external_pipeline_processes).
+    let external = &app.health.external_pipeline;
     let state_col = if rs.finished {
         match rs.exit_code {
             Some(0) => NEON_GREEN,
@@ -1371,6 +1445,8 @@ fn draw_run(f: &mut Frame, app: &App, area: Rect) {
         }
     } else if rs.child.is_some() {
         NEON_YELLOW
+    } else if !external.is_empty() {
+        NEON_ORANGE
     } else {
         DIM_GREY
     };
@@ -1382,6 +1458,16 @@ fn draw_run(f: &mut Frame, app: &App, area: Rect) {
         }
     } else if rs.child.is_some() {
         "RUNNING".into()
+    } else if !external.is_empty() {
+        format!(
+            "EXTERNAL (PID {}{})",
+            external[0].0,
+            if external.len() > 1 {
+                format!(" +{}", external.len() - 1)
+            } else {
+                String::new()
+            }
+        )
     } else {
         "IDLE".into()
     };
