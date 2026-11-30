@@ -52,7 +52,16 @@ fn default_papers_dir() -> String {
 }
 const VENV_PYTHON: &str = "/home/jeb/programs/python_programs/venv/bin/python";
 const OLLAMA_URL: &str = "http://localhost:11434";
-const TAB_TITLES: &[&str] = &["Overview", "Scan", "Config", "Run", "Help"];
+const TAB_TITLES: &[&str] = &[
+    "Overview",
+    "Scan",
+    "Config",
+    "Run",
+    "Graphs",
+    "Networking",
+    "Docker",
+    "Help",
+];
 
 // Every known entry point for the pipeline, across this repo's forked
 // variants — matched against full command lines so a process started
@@ -212,6 +221,38 @@ impl Default for RunState {
     }
 }
 
+/// How long to wait after a graceful SIGTERM before escalating to SIGKILL.
+/// Generous because the Python pipeline scripts' `_install_signal_handlers()`
+/// only checks for shutdown between work units — possibly mid-LLM-call.
+const STOP_GRACE: Duration = Duration::from_secs(20);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InstanceState {
+    Alive,
+    Paused,
+    Gone,
+}
+
+/// Unifies "a process this TUI itself launched" and "a process detected
+/// running externally" under one selectable, controllable list — the Run
+/// tab no longer only knows about its own spawned `Child`.
+struct PipelineInstance {
+    pid: u32,
+    script: String,
+    is_own_child: bool,
+    state: InstanceState,
+    /// Set the moment a graceful stop (SIGTERM) is sent; used to drive
+    /// tick-based escalation to SIGKILL after STOP_GRACE, and to know
+    /// when it's safe to relaunch during a restart.
+    pending_stop: Option<Instant>,
+    stop_escalated: bool,
+    /// True only for a stop initiated by the restart flow — once this
+    /// instance's pid is confirmed Gone, the tick loop relaunches via the
+    /// current Config (not an argv replay of whatever this originally
+    /// started with).
+    restart_after_stop: bool,
+}
+
 struct Health {
     ollama_ok: bool,
     ollama_models: usize,
@@ -239,6 +280,113 @@ impl Default for Health {
     }
 }
 
+// ──────────────────────────────────────────────────────────────────────
+// Graphs tab — Neo4j containers, pipeline disk usage, CosmosGL status
+// ──────────────────────────────────────────────────────────────────────
+struct Neo4jContainerInfo {
+    name: String,
+    image: String,
+    status: String,
+    http_port: Option<u16>,
+    bolt_port: Option<u16>,
+    data_path: Option<PathBuf>,
+    data_size: Option<String>,
+    node_count: Option<u64>,
+    edge_count: Option<u64>,
+    query_error: Option<String>,
+    is_primary: bool,
+}
+
+struct GraphsHealth {
+    containers: Vec<Neo4jContainerInfo>,
+    docker_error: Option<String>,
+    pipeline_db_path: PathBuf,
+    pipeline_data_dir_size: Option<String>,
+    mount_total: Option<String>,
+    mount_used: Option<String>,
+    mount_avail: Option<String>,
+    mount_point: Option<String>,
+    cosmos_systemd_active: bool,
+    cosmos_port_listening: bool,
+    last_checked: Option<Instant>,
+}
+
+impl Default for GraphsHealth {
+    fn default() -> Self {
+        Self {
+            containers: Vec::new(),
+            docker_error: None,
+            pipeline_db_path: resolve_db_path(),
+            pipeline_data_dir_size: None,
+            mount_total: None,
+            mount_used: None,
+            mount_avail: None,
+            mount_point: None,
+            cosmos_systemd_active: false,
+            cosmos_port_listening: false,
+            last_checked: None,
+        }
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Networking tab — live listening ports vs. this project's known services
+// ──────────────────────────────────────────────────────────────────────
+struct PortEntry {
+    port: u16,
+    bind_addr: String,
+    pid: Option<u32>,
+    process: Option<String>,
+}
+
+/// This project's own known ports plus the other Neo4j containers sharing
+/// this host, purely for display context — cross-referenced against the
+/// live `listening` list at draw time so a documented port that isn't
+/// actually bound right now still shows up (as "down"), rather than being
+/// silently omitted.
+const KNOWN_PORTS: &[(u16, &str)] = &[
+    (7474, "Neo4j HTTP — paper-processor-neo4j (this project)"),
+    (7687, "Neo4j Bolt — paper-processor-neo4j (this project)"),
+    (7475, "Neo4j HTTP — paper-pipeline-neo4j (other project)"),
+    (7688, "Neo4j Bolt — paper-pipeline-neo4j (other project)"),
+    (17474, "Neo4j HTTP — sessionarchive-neo4j (other project)"),
+    (17687, "Neo4j Bolt — sessionarchive-neo4j (other project)"),
+    (8585, "webgl dashboard (manually-started)"),
+    (8686, "CosmosGL (cosmos-dashboard.service)"),
+    (11434, "Ollama"),
+    (11435, "Ollama GPU1 split endpoint (not always running)"),
+    (80, "nginx HTTP"),
+    (443, "nginx HTTPS"),
+    (8090, "kalshi-api"),
+    (19999, "Netdata"),
+    (3000, "OpenWebUI"),
+];
+
+#[derive(Default)]
+struct NetworkingHealth {
+    listening: Vec<PortEntry>,
+    probe_error: Option<String>,
+    last_checked: Option<Instant>,
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Docker tab — every container on this host, live, never a fixed list
+// ──────────────────────────────────────────────────────────────────────
+struct ContainerInfo {
+    name: String,
+    image: String,
+    status: String,
+    ports: String,
+}
+
+#[derive(Default)]
+struct DockerHealth {
+    containers: Vec<ContainerInfo>,
+    docker_available: bool,
+    probe_error: Option<String>,
+    last_checked: Option<Instant>,
+}
+
 struct App {
     tab: usize,
     cfg: Config,
@@ -248,7 +396,12 @@ struct App {
     scanning: bool,
     scan_rx: Option<Receiver<ScanResult>>,
     run: Arc<Mutex<RunState>>,
+    instances: Vec<PipelineInstance>,
+    selected_instance: usize,
     health: Health,
+    graphs: GraphsHealth,
+    networking: NetworkingHealth,
+    docker: DockerHealth,
     should_quit: bool,
     show_help_overlay:  bool,
     show_model_picker:  bool,
@@ -270,7 +423,12 @@ impl App {
             scanning: false,
             scan_rx: None,
             run: Arc::new(Mutex::new(RunState::default())),
+            instances: Vec::new(),
+            selected_instance: 0,
             health: Health::default(),
+            graphs: GraphsHealth::default(),
+            networking: NetworkingHealth::default(),
+            docker: DockerHealth::default(),
             should_quit: false,
             show_help_overlay: false,
             show_model_picker: false,
@@ -293,6 +451,7 @@ fn main() -> Result<()> {
 
     let mut app = App::new();
     probe_health(&mut app.health, None);
+    rebuild_instances(&mut app);
 
     let res = run_app(&mut terminal, &mut app);
 
@@ -329,10 +488,15 @@ fn run_app<B: ratatui::backend::Backend>(
             last_tick = Instant::now();
         }
         if app.should_quit {
-            // Kill child if running
-            let mut rs = app.run.lock().unwrap();
-            if let Some(child) = rs.child.as_mut() {
-                let _ = child.kill();
+            // Fire-and-forget graceful signal if a child is running — SIGTERM
+            // (not the old unconditional SIGKILL) so the pipeline's own
+            // _install_signal_handlers() gets a chance to finish the current
+            // section and write metadata.json before dying. No wait here:
+            // quitting the TUI still exits immediately, this is a courtesy,
+            // not a blocking shutdown.
+            let rs = app.run.lock().unwrap();
+            if let Some(child) = rs.child.as_ref() {
+                signal_pid(child.id(), libc::SIGTERM);
             }
             return Ok(());
         }
@@ -391,6 +555,8 @@ fn on_tick(app: &mut App) {
             Err(_) => {}
         }
     }
+    drop(rs); // must release before refresh_instances_on_tick, which may re-lock via launch_processor
+    refresh_instances_on_tick(app);
 }
 
 fn update_progress_from_line(rs: &mut RunState, line: &str) {
@@ -440,16 +606,16 @@ fn handle_key(app: &mut App, k: KeyEvent) -> Result<()> {
         }
         (KeyCode::Tab, _) => {
             app.tab = (app.tab + 1) % TAB_TITLES.len();
+            probe_tab_on_first_visit(app);
             return Ok(());
         }
         (KeyCode::BackTab, _) => {
             app.tab = (app.tab + TAB_TITLES.len() - 1) % TAB_TITLES.len();
+            probe_tab_on_first_visit(app);
             return Ok(());
         }
         (KeyCode::F(5), _) => {
-            let own_child_pid = app.run.lock().unwrap().child.as_ref().map(|c| c.id());
-            probe_health(&mut app.health, own_child_pid);
-            app.status_msg = "Health re-probed.".into();
+            refresh_current_tab(app);
             return Ok(());
         }
         _ => {}
@@ -462,6 +628,45 @@ fn handle_key(app: &mut App, k: KeyEvent) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// Lazily probes a newly-entered tab's own data source exactly once, so
+/// switching through Overview/Scan/Config/Run never pays for Graphs'
+/// (Neo4j/disk/docker) probing cost, and vice versa. Subsequent visits are
+/// a no-op here — F5 (`refresh_current_tab`) is the explicit re-probe.
+fn probe_tab_on_first_visit(app: &mut App) {
+    match app.tab {
+        4 if app.graphs.last_checked.is_none() => probe_graphs(&mut app.graphs),
+        5 if app.networking.last_checked.is_none() => probe_networking(&mut app.networking),
+        6 if app.docker.last_checked.is_none() => probe_docker(&mut app.docker),
+        _ => {}
+    }
+}
+
+/// F5 is tab-aware: it only re-probes whatever the current tab actually
+/// displays, rather than always re-running every health check regardless
+/// of what's on screen.
+fn refresh_current_tab(app: &mut App) {
+    match app.tab {
+        4 => {
+            probe_graphs(&mut app.graphs);
+            app.status_msg = "Graphs re-probed.".into();
+        }
+        5 => {
+            probe_networking(&mut app.networking);
+            app.status_msg = "Networking re-probed.".into();
+        }
+        6 => {
+            probe_docker(&mut app.docker);
+            app.status_msg = "Docker re-probed.".into();
+        }
+        _ => {
+            let own_child_pid = app.run.lock().unwrap().child.as_ref().map(|c| c.id());
+            probe_health(&mut app.health, own_child_pid);
+            rebuild_instances(app);
+            app.status_msg = "Health re-probed.".into();
+        }
+    }
 }
 
 fn handle_scan_key(app: &mut App, k: KeyEvent) {
@@ -507,10 +712,27 @@ fn handle_scan_key(app: &mut App, k: KeyEvent) {
 }
 
 fn handle_config_key(app: &mut App, k: KeyEvent) {
+    // On a free-text field, 'j'/'k' must reach push_field_char like any other
+    // letter — a vim-style nav shortcut here would otherwise silently steal
+    // those two letters (and derail every keystroke after them onto a
+    // different field) out of any typed path/model name that happens to
+    // contain one, which is common (e.g. "smoke" contains 'k').
+    let on_text_field = matches!(
+        app.field,
+        ConfigField::PapersDir | ConfigField::Model | ConfigField::CodeModel | ConfigField::Paper
+    );
     match k.code {
-        KeyCode::Down | KeyCode::Char('j') => app.field = app.field.next(),
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Down => app.field = app.field.next(),
+        KeyCode::Char('j') if !on_text_field => app.field = app.field.next(),
+        KeyCode::Up => {
             // previous: cycle forward (n_fields - 1) times
+            let mut f = app.field;
+            for _ in 0..6 {
+                f = f.next();
+            }
+            app.field = f;
+        }
+        KeyCode::Char('k') if !on_text_field => {
             let mut f = app.field;
             for _ in 0..6 {
                 f = f.next();
@@ -639,8 +861,52 @@ fn pop_field_char(app: &mut App) {
 fn handle_run_key(app: &mut App, k: KeyEvent) {
     match k.code {
         KeyCode::Char('l') | KeyCode::Char('L') => launch_processor(app),
-        KeyCode::Char('x') | KeyCode::Char('X') => kill_running(app),
         KeyCode::Char('c') => clear_log(app),
+        KeyCode::Left => {
+            if !app.instances.is_empty() {
+                app.selected_instance = app.selected_instance.saturating_sub(1);
+            }
+        }
+        KeyCode::Right => {
+            if !app.instances.is_empty() {
+                app.selected_instance =
+                    (app.selected_instance + 1).min(app.instances.len() - 1);
+            }
+        }
+        KeyCode::Char('s') | KeyCode::Char('S') => {
+            if !app.instances.is_empty() {
+                stop_instance(app, app.selected_instance);
+            } else {
+                app.status_msg = "No instance selected.".into();
+            }
+        }
+        KeyCode::Char('x') | KeyCode::Char('X') => {
+            if !app.instances.is_empty() {
+                force_kill_instance(app, app.selected_instance);
+            } else {
+                app.status_msg = "No instance selected.".into();
+            }
+        }
+        KeyCode::Char('p') | KeyCode::Char('P') => {
+            if !app.instances.is_empty() {
+                pause_instance(app, app.selected_instance);
+            }
+        }
+        KeyCode::Char('r') | KeyCode::Char('R') => {
+            if !app.instances.is_empty() {
+                resume_instance(app, app.selected_instance);
+            }
+        }
+        KeyCode::Enter => {
+            if !app.instances.is_empty() {
+                restart_instance(app, app.selected_instance);
+            }
+        }
+        KeyCode::Char('d') | KeyCode::Char('D') => {
+            app.tab = 2;
+            app.field = ConfigField::PapersDir;
+            app.status_msg = "Editing target directory (papers_dir) — type to edit.".into();
+        }
         KeyCode::Up | KeyCode::Char('k') => {
             let mut rs = app.run.lock().unwrap();
             rs.scroll = rs.scroll.saturating_sub(1);
@@ -858,6 +1124,7 @@ fn launch_processor(app: &mut App) {
             rs.child = Some(child);
             rs.rx = Some(rx);
             drop(rs);
+            rebuild_instances(app);
             app.status_msg = "Launched paper_processor.py. Streaming log…".into();
         }
         Err(e) => {
@@ -873,17 +1140,6 @@ fn pump_lines<R: std::io::Read + Send + 'static>(r: R, tx: Sender<String>) {
         if tx.send(line).is_err() {
             break;
         }
-    }
-}
-
-fn kill_running(app: &mut App) {
-    let mut rs = app.run.lock().unwrap();
-    if let Some(child) = rs.child.as_mut() {
-        let _ = child.kill();
-        rs.log.push("⟂ killed by user".into());
-        app.status_msg = "Killed running process.".into();
-    } else {
-        app.status_msg = "No process running.".into();
     }
 }
 
@@ -1004,6 +1260,568 @@ fn detect_external_pipeline_processes(own_child_pid: Option<u32>) -> Vec<(u32, S
 }
 
 // ──────────────────────────────────────────────────────────────────────
+// Multi-instance process control (Run tab)
+// ──────────────────────────────────────────────────────────────────────
+
+/// Reads `/proc/<pid>/status`'s `State:` line directly — zero subprocess
+/// cost, unlike every other probe in this file. `T`/`t` is the kernel's
+/// stopped state (what SIGSTOP produces); a read failure (ENOENT) means
+/// the pid no longer exists.
+fn proc_state(pid: u32) -> InstanceState {
+    match std::fs::read_to_string(format!("/proc/{}/status", pid)) {
+        Ok(s) => {
+            let line = s.lines().find(|l| l.starts_with("State:")).unwrap_or("");
+            match line.split_whitespace().nth(1) {
+                Some("T") | Some("t") => InstanceState::Paused,
+                Some(_) => InstanceState::Alive,
+                None => InstanceState::Gone,
+            }
+        }
+        Err(_) => InstanceState::Gone,
+    }
+}
+
+/// Sends a raw signal to `pid`. Returns true if the kernel accepted it
+/// (`kill(2)` returned 0) — false covers both "no such process" (already
+/// exited) and "permission denied", which is fine to treat the same way
+/// here since every target pid either came from this TUI's own `Child` or
+/// from `pgrep`-confirmed external discovery, both already owned by this
+/// user.
+fn signal_pid(pid: u32, sig: i32) -> bool {
+    unsafe { libc::kill(pid as libc::pid_t, sig) == 0 }
+}
+
+/// Merges the TUI's own spawned child (if any, as instance 0) with every
+/// externally-detected pipeline pid from `health.external_pipeline` into
+/// one selectable list, preserving in-flight stop/restart bookkeeping for
+/// pids that survive the rebuild (matched by pid) rather than resetting
+/// it. Called after a successful launch and after `probe_health` — pid
+/// *discovery* stays tied to those two points (F5 / launch), while
+/// *liveness* is refreshed every tick by `refresh_instances_on_tick`.
+fn rebuild_instances(app: &mut App) {
+    let own = {
+        let rs = app.run.lock().unwrap();
+        rs.child.as_ref().map(|c| c.id())
+    };
+
+    let mut next: Vec<PipelineInstance> = Vec::new();
+    if let Some(pid) = own {
+        next.push(PipelineInstance {
+            pid,
+            script: find_processor_script()
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "paper_processor.py".into()),
+            is_own_child: true,
+            state: proc_state(pid),
+            pending_stop: None,
+            stop_escalated: false,
+            restart_after_stop: false,
+        });
+    }
+    for (pid, script) in &app.health.external_pipeline {
+        next.push(PipelineInstance {
+            pid: *pid,
+            script: script.clone(),
+            is_own_child: false,
+            state: proc_state(*pid),
+            pending_stop: None,
+            stop_escalated: false,
+            restart_after_stop: false,
+        });
+    }
+
+    // Preserve in-flight bookkeeping across the rebuild by matching pid.
+    for inst in next.iter_mut() {
+        if let Some(prev) = app.instances.iter().find(|p| p.pid == inst.pid) {
+            inst.pending_stop = prev.pending_stop;
+            inst.stop_escalated = prev.stop_escalated;
+            inst.restart_after_stop = prev.restart_after_stop;
+        }
+    }
+
+    app.instances = next;
+    if app.instances.is_empty() {
+        app.selected_instance = 0;
+    } else if app.selected_instance >= app.instances.len() {
+        app.selected_instance = app.instances.len() - 1;
+    }
+}
+
+fn stop_instance(app: &mut App, idx: usize) {
+    let Some(inst) = app.instances.get_mut(idx) else {
+        return;
+    };
+    match inst.pending_stop {
+        None => {
+            signal_pid(inst.pid, libc::SIGTERM);
+            inst.pending_stop = Some(Instant::now());
+            app.status_msg = format!(
+                "SIGTERM sent to PID {} — waiting for graceful shutdown…",
+                inst.pid
+            );
+        }
+        Some(_) => {
+            // Second explicit press while still pending ⇒ escalate now.
+            signal_pid(inst.pid, libc::SIGKILL);
+            inst.stop_escalated = true;
+            app.status_msg = format!("PID {} unresponsive — sent SIGKILL.", inst.pid);
+        }
+    }
+}
+
+fn force_kill_instance(app: &mut App, idx: usize) {
+    let Some(inst) = app.instances.get(idx) else {
+        return;
+    };
+    let pid = inst.pid;
+    signal_pid(pid, libc::SIGKILL);
+    app.status_msg = format!("Force-killed PID {}.", pid);
+}
+
+fn pause_instance(app: &mut App, idx: usize) {
+    let Some(inst) = app.instances.get(idx) else {
+        return;
+    };
+    let pid = inst.pid;
+    signal_pid(pid, libc::SIGSTOP);
+    app.status_msg = format!(
+        "PID {} paused (SIGSTOP). Note: pausing mid-LLM-call may trip an Ollama read timeout if left paused too long.",
+        pid
+    );
+}
+
+fn resume_instance(app: &mut App, idx: usize) {
+    let Some(inst) = app.instances.get(idx) else {
+        return;
+    };
+    let pid = inst.pid;
+    signal_pid(pid, libc::SIGCONT);
+    app.status_msg = format!("PID {} resumed (SIGCONT).", pid);
+}
+
+fn restart_instance(app: &mut App, idx: usize) {
+    let Some(inst) = app.instances.get_mut(idx) else {
+        return;
+    };
+    inst.restart_after_stop = true;
+    app.status_msg = format!(
+        "Stopping PID {} for restart — will relaunch with current Config once it exits…",
+        inst.pid
+    );
+    stop_instance(app, idx);
+}
+
+/// Tick-driven (120ms cadence, called from `on_tick`): pure `/proc` reads
+/// plus occasional signal sends — no subprocess spawns, so this is cheap
+/// enough to run every tick (unlike `pgrep`-based discovery, which stays
+/// F5-only). Escalates a pending graceful stop to SIGKILL once STOP_GRACE
+/// elapses, and relaunches via the existing `launch_processor()` (reading
+/// live `app.cfg`, not an argv replay) once a restart-flagged instance is
+/// confirmed gone.
+fn refresh_instances_on_tick(app: &mut App) {
+    let mut to_relaunch = false;
+    for inst in app.instances.iter_mut() {
+        inst.state = proc_state(inst.pid);
+        if let Some(since) = inst.pending_stop {
+            if inst.state != InstanceState::Gone
+                && !inst.stop_escalated
+                && since.elapsed() > STOP_GRACE
+            {
+                signal_pid(inst.pid, libc::SIGKILL);
+                inst.stop_escalated = true;
+            }
+        }
+        if inst.restart_after_stop && inst.state == InstanceState::Gone {
+            inst.restart_after_stop = false;
+            to_relaunch = true;
+        }
+    }
+    app.instances
+        .retain(|i| i.state != InstanceState::Gone || i.restart_after_stop);
+    if app.selected_instance >= app.instances.len() {
+        app.selected_instance = app.instances.len().saturating_sub(1);
+    }
+    if to_relaunch {
+        launch_processor(app);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Graphs tab probing
+// ──────────────────────────────────────────────────────────────────────
+
+/// Runs a command with a hard wall-clock timeout, so a hung subprocess
+/// (unreachable docker daemon, a `sudo` silently waiting on a password
+/// prompt the raw-mode terminal can't show, ...) can never freeze the UI
+/// thread indefinitely. Only used for the handful of probes identified as
+/// slower/riskier than the long-proven nvidia-smi/dot/pgrep calls above,
+/// which stay as plain `.output()` calls.
+fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Option<std::process::Output> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(cmd.output());
+    });
+    rx.recv_timeout(timeout).ok().and_then(|r| r.ok())
+}
+
+/// One row per container: (id, image, name, status, ports) — the raw
+/// `docker ps -a` columns, undecoded.
+type DockerPsRow = (String, String, String, String, String);
+
+/// Shared by Graphs' Neo4j discovery and the Docker tab's full listing, so
+/// `docker ps` is only ever parsed in one place.
+fn docker_ps_all() -> Result<Vec<DockerPsRow>, String> {
+    let mut cmd = Command::new("docker");
+    cmd.args([
+        "ps",
+        "-a",
+        "--format",
+        "{{.ID}}|{{.Image}}|{{.Names}}|{{.Status}}|{{.Ports}}",
+    ]);
+    let out = run_with_timeout(cmd, Duration::from_secs(3))
+        .ok_or_else(|| "docker ps timed out or docker not available".to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let parts: Vec<&str> = line.splitn(5, '|').collect();
+            if parts.len() == 5 {
+                Some((
+                    parts[0].to_string(),
+                    parts[1].to_string(),
+                    parts[2].to_string(),
+                    parts[3].to_string(),
+                    parts[4].to_string(),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect())
+}
+
+/// Parses a `docker ps` Ports column like
+/// `127.0.0.1:7474->7474/tcp, 127.0.0.1:7687->7687/tcp` into
+/// (host-side HTTP port, host-side Bolt port) by matching on Neo4j's
+/// well-known container-side ports.
+fn parse_neo4j_ports(ports_col: &str) -> (Option<u16>, Option<u16>) {
+    let mut http = None;
+    let mut bolt = None;
+    for mapping in ports_col.split(',').map(str::trim) {
+        let Some((host_side, container_side)) = mapping.split_once("->") else {
+            continue;
+        };
+        let Some(host_port_str) = host_side.rsplit(':').next() else {
+            continue;
+        };
+        let Ok(host_port) = host_port_str.parse::<u16>() else {
+            continue;
+        };
+        if container_side.starts_with("7474") {
+            http = Some(host_port);
+        } else if container_side.starts_with("7687") {
+            bolt = Some(host_port);
+        }
+    }
+    (http, bolt)
+}
+
+/// Resolves a Neo4j container's `/data` bind-mount source directory on the
+/// host, via `docker inspect`'s Mounts array (parsed with serde_json,
+/// already a dependency — no new JSON crate needed).
+fn docker_inspect_data_path(container_name: &str) -> Option<PathBuf> {
+    let mut cmd = Command::new("docker");
+    cmd.args(["inspect", "--format", "{{json .Mounts}}", container_name]);
+    let out = run_with_timeout(cmd, Duration::from_secs(3))?;
+    if !out.status.success() {
+        return None;
+    }
+    let mounts: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    mounts.as_array()?.iter().find_map(|m| {
+        if m.get("Destination")?.as_str()? == "/data" {
+            Some(PathBuf::from(m.get("Source")?.as_str()?))
+        } else {
+            None
+        }
+    })
+}
+
+fn du_sh(path: &Path) -> Option<String> {
+    let mut cmd = Command::new("du");
+    cmd.args(["-sh", &path.to_string_lossy()]);
+    let out = run_with_timeout(cmd, Duration::from_secs(5))?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .map(|s| s.to_string())
+}
+
+/// Minimal standard-alphabet base64 encoder — avoids pulling in a `base64`
+/// crate for this one call site (Neo4j's HTTP Cypher endpoint wants
+/// `Authorization: Basic <base64(user:pass)>`).
+fn basic_auth_header(user: &str, pass: &str) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let input = format!("{}:{}", user, pass);
+    let bytes = input.as_bytes();
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((n >> 18) & 0x3F) as usize] as char);
+        out.push(ALPHABET[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            ALPHABET[((n >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[(n & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    format!("Basic {}", out)
+}
+
+/// Runs two cypher statements in one HTTP transaction against a Neo4j
+/// container's HTTP endpoint and returns (node_count, edge_count). Chosen
+/// over shelling out to `cypher-shell` because that spawns a JVM per
+/// invocation (~1-2s cold start) — doing that for every discovered
+/// container on every probe would make F5 noticeably sluggish. `ureq` and
+/// `serde_json` are already dependencies; nothing new is added for this.
+fn query_neo4j_counts(http_port: u16, user: &str, pass: &str) -> Result<(u64, u64), String> {
+    let url = format!("http://127.0.0.1:{}/db/neo4j/tx/commit", http_port);
+    let body = serde_json::json!({
+        "statements": [
+            {"statement": "MATCH (n) RETURN count(n) AS c"},
+            {"statement": "MATCH ()-->() RETURN count(*) AS c"}
+        ]
+    });
+    let resp = ureq::post(&url)
+        .set("Authorization", &basic_auth_header(user, pass))
+        .timeout(Duration::from_secs(3))
+        .send_json(body)
+        .map_err(|e| e.to_string())?;
+    let v: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
+    if let Some(errors) = v.get("errors").and_then(|e| e.as_array()) {
+        if !errors.is_empty() {
+            let msg = errors[0]
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or("unknown Neo4j error");
+            return Err(msg.to_string());
+        }
+    }
+    let get_count = |idx: usize| -> Option<u64> {
+        v.get("results")?.get(idx)?.get("data")?.get(0)?.get("row")?.get(0)?.as_u64()
+    };
+    match (get_count(0), get_count(1)) {
+        (Some(n), Some(e)) => Ok((n, e)),
+        _ => Err("unexpected response shape from Neo4j".to_string()),
+    }
+}
+
+fn probe_graphs(g: &mut GraphsHealth) {
+    g.last_checked = Some(Instant::now());
+    g.containers.clear();
+    g.docker_error = None;
+
+    match docker_ps_all() {
+        Ok(rows) => {
+            let user = std::env::var("NEO4J_USER").unwrap_or_else(|_| "neo4j".into());
+            let pass = std::env::var("NEO4J_PASSWORD").unwrap_or_else(|_| "password123".into());
+            for (_id, image, name, status, ports) in rows {
+                if !image.to_lowercase().contains("neo4j") {
+                    continue;
+                }
+                let (http_port, bolt_port) = parse_neo4j_ports(&ports);
+                let data_path = docker_inspect_data_path(&name);
+                let data_size = data_path.as_deref().and_then(du_sh);
+                let (node_count, edge_count, query_error) = match http_port {
+                    Some(p) => match query_neo4j_counts(p, &user, &pass) {
+                        Ok((n, e)) => (Some(n), Some(e), None),
+                        Err(msg) => (None, None, Some(msg)),
+                    },
+                    None => (None, None, Some("no HTTP port mapped".into())),
+                };
+                g.containers.push(Neo4jContainerInfo {
+                    is_primary: name == "paper-processor-neo4j",
+                    name,
+                    image,
+                    status,
+                    http_port,
+                    bolt_port,
+                    data_path,
+                    data_size,
+                    node_count,
+                    edge_count,
+                    query_error,
+                });
+            }
+            g.containers
+                .sort_by(|a, b| b.is_primary.cmp(&a.is_primary).then(a.name.cmp(&b.name)));
+        }
+        Err(e) => g.docker_error = Some(e),
+    }
+
+    // Pipeline's own data: reuse resolve_db_path(), never re-derive the path.
+    g.pipeline_db_path = resolve_db_path();
+    let data_dir = g
+        .pipeline_db_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("/"));
+    g.pipeline_data_dir_size = du_sh(&data_dir);
+
+    let mut df_cmd = Command::new("df");
+    df_cmd.args(["-h", &data_dir.to_string_lossy()]);
+    if let Some(out) = run_with_timeout(df_cmd, Duration::from_secs(3)) {
+        if out.status.success() {
+            if let Some(line) = String::from_utf8_lossy(&out.stdout).lines().nth(1) {
+                // Filesystem Size Used Avail Use% Mounted-on
+                let cols: Vec<&str> = line.split_whitespace().collect();
+                if cols.len() >= 6 {
+                    g.mount_total = Some(cols[1].to_string());
+                    g.mount_used = Some(cols[2].to_string());
+                    g.mount_avail = Some(cols[3].to_string());
+                    g.mount_point = Some(cols[5].to_string());
+                }
+            }
+        }
+    }
+
+    g.cosmos_systemd_active = Command::new("systemctl")
+        .args(["is-active", "cosmos-dashboard"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    g.cosmos_port_listening = std::net::TcpStream::connect_timeout(
+        &"127.0.0.1:8686".parse().unwrap(),
+        Duration::from_millis(300),
+    )
+    .is_ok();
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Networking tab probing
+// ──────────────────────────────────────────────────────────────────────
+fn probe_networking(n: &mut NetworkingHealth) {
+    n.last_checked = Some(Instant::now());
+    n.listening.clear();
+    n.probe_error = None;
+
+    // `-n` (non-interactive): if passwordless sudo ever regresses, a bare
+    // `sudo` would silently block on a TTY prompt that crossterm's raw mode
+    // can't display, hanging the whole UI with no visible explanation.
+    // `-n` makes that fail fast instead.
+    let mut cmd = Command::new("sudo");
+    cmd.args(["-n", "ss", "-tlnp"]);
+    let Some(out) = run_with_timeout(cmd, Duration::from_secs(3)) else {
+        n.probe_error = Some("sudo ss -tlnp timed out or is unavailable".into());
+        return;
+    };
+    if !out.status.success() {
+        n.probe_error = Some(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return;
+    }
+
+    for line in String::from_utf8_lossy(&out.stdout).lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let local = cols[3];
+        // Handle both "127.0.0.1:7474" and IPv6 bracket form "[::]:80".
+        let (bind_addr, port_str) = if let Some(idx) = local.rfind(']') {
+            let (addr, rest) = local.split_at(idx + 1);
+            (addr.to_string(), rest.trim_start_matches(':').to_string())
+        } else {
+            match local.rsplit_once(':') {
+                Some((addr, port)) => (addr.to_string(), port.to_string()),
+                None => continue,
+            }
+        };
+        let Ok(port) = port_str.parse::<u16>() else {
+            continue;
+        };
+
+        // Process column looks like: users:(("docker-proxy",pid=1234,fd=4))
+        let mut pid = None;
+        let mut process = None;
+        if let Some(users_idx) = line.find("users:((") {
+            let tail = &line[users_idx + "users:((".len()..];
+            if let Some(q1) = tail.find('"') {
+                if let Some(q2) = tail[q1 + 1..].find('"') {
+                    process = Some(tail[q1 + 1..q1 + 1 + q2].to_string());
+                }
+            }
+            if let Some(pid_idx) = tail.find("pid=") {
+                let digits: String = tail[pid_idx + 4..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                pid = digits.parse::<u32>().ok();
+            }
+        }
+
+        n.listening.push(PortEntry {
+            port,
+            bind_addr,
+            pid,
+            process,
+        });
+    }
+    n.listening.sort_by_key(|e| e.port);
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Docker tab probing
+// ──────────────────────────────────────────────────────────────────────
+fn probe_docker(d: &mut DockerHealth) {
+    d.last_checked = Some(Instant::now());
+    d.containers.clear();
+    d.probe_error = None;
+
+    d.docker_available = Command::new("docker")
+        .arg("ps")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !d.docker_available {
+        d.probe_error = Some("docker not available (daemon not running, or not installed)".into());
+        return;
+    }
+
+    match docker_ps_all() {
+        Ok(rows) => {
+            d.containers = rows
+                .into_iter()
+                .map(|(_id, image, name, status, ports)| ContainerInfo {
+                    name,
+                    image,
+                    status,
+                    ports,
+                })
+                .collect();
+            d.containers.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        Err(e) => d.probe_error = Some(e),
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────
 // Rendering
 // ──────────────────────────────────────────────────────────────────────
 fn draw(f: &mut Frame, app: &App) {
@@ -1023,7 +1841,10 @@ fn draw(f: &mut Frame, app: &App) {
         1 => draw_scan(f, app, vchunks[1]),
         2 => draw_config(f, app, vchunks[1]),
         3 => draw_run(f, app, vchunks[1]),
-        4 => draw_help(f, app, vchunks[1]),
+        4 => draw_graphs(f, app, vchunks[1]),
+        5 => draw_networking(f, app, vchunks[1]),
+        6 => draw_docker(f, app, vchunks[1]),
+        7 => draw_help(f, app, vchunks[1]),
         _ => {}
     }
     draw_footer(f, app, vchunks[2]);
@@ -1219,6 +2040,285 @@ fn neon_row(k: &str, col: Color, v: &str) -> Line<'static> {
         Span::styled(k.to_string(), Style::default().fg(col)),
         Span::raw(v.to_string()),
     ])
+}
+
+// ── Graphs tab ────────────────────────────────────────────────────────
+fn draw_graphs(f: &mut Frame, app: &App, area: Rect) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+        .split(area);
+
+    let g = &app.graphs;
+    let icon = |ok: bool| {
+        if ok {
+            Span::styled("●", Style::default().fg(NEON_GREEN))
+        } else {
+            Span::styled("●", Style::default().fg(Color::Red))
+        }
+    };
+
+    let mut left_lines: Vec<Line> = Vec::new();
+    if let Some(err) = &g.docker_error {
+        left_lines.push(Line::from(Span::styled(
+            format!("⚠ docker ps failed: {}", err),
+            Style::default().fg(Color::Red),
+        )));
+    } else if g.containers.is_empty() {
+        left_lines.push(Line::from(if g.last_checked.is_some() {
+            "No Neo4j containers detected."
+        } else {
+            "(not probed yet — press F5)"
+        }));
+    } else {
+        for c in &g.containers {
+            let title_col = if c.is_primary { NEON_GREEN } else { DIM_GREY };
+            left_lines.push(Line::from(vec![
+                icon(c.node_count.is_some()),
+                Span::styled(
+                    format!(
+                        "  {}{}",
+                        c.name,
+                        if c.is_primary {
+                            "  (this project)"
+                        } else {
+                            "  (other project on this host)"
+                        }
+                    ),
+                    Style::default().fg(title_col).add_modifier(Modifier::BOLD),
+                ),
+            ]));
+            left_lines.push(Line::from(format!(
+                "     image: {}   status: {}",
+                c.image, c.status
+            )));
+            match (c.http_port, c.bolt_port) {
+                (Some(h), Some(b)) => {
+                    left_lines.push(Line::from(format!("     HTTP :{}   Bolt :{}", h, b)))
+                }
+                _ => left_lines.push(Line::from("     (ports not mapped)")),
+            }
+            if let Some(err) = &c.query_error {
+                left_lines.push(Line::from(Span::styled(
+                    format!("     ⚠ query failed: {}", err),
+                    Style::default().fg(NEON_YELLOW),
+                )));
+            } else if let (Some(n), Some(e)) = (c.node_count, c.edge_count) {
+                left_lines.push(Line::from(Span::styled(
+                    format!("     nodes: {:>10}   edges: {:>12}", n, e),
+                    Style::default().fg(NEON_CYAN),
+                )));
+            }
+            match (&c.data_path, &c.data_size) {
+                (Some(p), Some(sz)) => {
+                    left_lines.push(Line::from(format!("     data: {} ({})", p.display(), sz)))
+                }
+                (Some(p), None) => left_lines.push(Line::from(format!("     data: {}", p.display()))),
+                _ => {}
+            }
+            left_lines.push(Line::from(""));
+        }
+    }
+
+    let left = Paragraph::new(left_lines)
+        .wrap(Wrap { trim: false })
+        .block(fancy_block(" Neo4j Databases ", NEON_GREEN));
+    f.render_widget(left, cols[0]);
+
+    let mut right_lines: Vec<Line> = vec![
+        Line::from(Span::styled(
+            "PaperGraph data (this pipeline):",
+            Style::default().fg(NEON_ORANGE),
+        )),
+        Line::from(format!(
+            "  dir:  {}",
+            g.pipeline_db_path
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default()
+        )),
+        Line::from(format!("  db:   {}", g.pipeline_db_path.display())),
+        Line::from(format!(
+            "  size: {} (whole directory)",
+            g.pipeline_data_dir_size.as_deref().unwrap_or("(unknown)")
+        )),
+        Line::from(""),
+        Line::from(Span::styled("Disk (mount):", Style::default().fg(NEON_ORANGE))),
+    ];
+    match (&g.mount_point, &g.mount_total, &g.mount_used, &g.mount_avail) {
+        (Some(mp), Some(t), Some(u), Some(a)) => {
+            right_lines.push(Line::from(format!("  {}", mp)));
+            right_lines.push(Line::from(format!(
+                "  total {}   used {}   available {}",
+                t, u, a
+            )));
+        }
+        _ => right_lines.push(Line::from("  (not probed / df failed)")),
+    }
+    right_lines.push(Line::from(""));
+    right_lines.push(Line::from(Span::styled("CosmosGL:", Style::default().fg(NEON_ORANGE))));
+    right_lines.push(Line::from(vec![
+        icon(g.cosmos_systemd_active),
+        Span::raw(format!(
+            "  systemd (cosmos-dashboard): {}",
+            if g.cosmos_systemd_active { "active" } else { "inactive" }
+        )),
+    ]));
+    right_lines.push(Line::from(vec![
+        icon(g.cosmos_port_listening),
+        Span::raw(format!(
+            "  port 8686: {}",
+            if g.cosmos_port_listening {
+                "listening"
+            } else {
+                "not listening"
+            }
+        )),
+    ]));
+    right_lines.push(Line::from(""));
+    right_lines.push(Line::from(Span::styled(
+        "Press F5 to re-probe.",
+        Style::default().fg(DIM_GREY),
+    )));
+
+    let right = Paragraph::new(right_lines)
+        .wrap(Wrap { trim: false })
+        .block(fancy_block(" Pipeline Data & CosmosGL ", NEON_CYAN));
+    f.render_widget(right, cols[1]);
+}
+
+// ── Networking tab ───────────────────────────────────────────────────
+fn draw_networking(f: &mut Frame, app: &App, area: Rect) {
+    let n = &app.networking;
+    let mut lines: Vec<Line> = Vec::new();
+
+    if let Some(err) = &n.probe_error {
+        lines.push(Line::from(Span::styled(
+            format!("⚠ probe failed: {}", err),
+            Style::default().fg(Color::Red),
+        )));
+        lines.push(Line::from(""));
+    }
+
+    for (port, label) in KNOWN_PORTS {
+        let live = n.listening.iter().find(|e| e.port == *port);
+        let (icon, detail) = match live {
+            Some(e) => (
+                Span::styled("●", Style::default().fg(NEON_GREEN)),
+                format!(
+                    "{}  pid {}  {}",
+                    e.bind_addr,
+                    e.pid.map(|p| p.to_string()).unwrap_or_else(|| "?".into()),
+                    e.process.as_deref().unwrap_or("?")
+                ),
+            ),
+            None => (
+                Span::styled("○", Style::default().fg(DIM_GREY)),
+                "not listening".to_string(),
+            ),
+        };
+        lines.push(Line::from(vec![
+            icon,
+            Span::styled(
+                format!("  :{:<6} {}", port, label),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+        ]));
+        lines.push(Line::from(Span::styled(
+            format!("           {}", detail),
+            Style::default().fg(NEON_CYAN),
+        )));
+    }
+
+    // Anything listening on a port with no label above (e.g. an ephemeral
+    // dev server) is still surfaced here, rather than silently hidden.
+    let known: std::collections::HashSet<u16> = KNOWN_PORTS.iter().map(|(p, _)| *p).collect();
+    let extra: Vec<&PortEntry> = n
+        .listening
+        .iter()
+        .filter(|e| !known.contains(&e.port))
+        .collect();
+    if !extra.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "Other listening ports (not in this project's known list):",
+            Style::default().fg(NEON_ORANGE),
+        )));
+        for e in extra {
+            lines.push(Line::from(format!(
+                "  {:<5} {}  pid {}  {}",
+                e.port,
+                e.bind_addr,
+                e.pid.map(|p| p.to_string()).unwrap_or_else(|| "?".into()),
+                e.process.as_deref().unwrap_or("?")
+            )));
+        }
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "Press F5 to re-probe.",
+        Style::default().fg(DIM_GREY),
+    )));
+
+    let p = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .block(fancy_block(" Networking ", NEON_GREEN));
+    f.render_widget(p, area);
+}
+
+// ── Docker tab ────────────────────────────────────────────────────────
+fn draw_docker(f: &mut Frame, app: &App, area: Rect) {
+    let d = &app.docker;
+    let mut lines: Vec<Line> = Vec::new();
+
+    if let Some(err) = &d.probe_error {
+        lines.push(Line::from(Span::styled(
+            format!("⚠ {}", err),
+            Style::default().fg(Color::Red),
+        )));
+    } else if d.containers.is_empty() {
+        lines.push(Line::from(if d.last_checked.is_some() {
+            "Docker is available, but no containers exist (running or stopped)."
+        } else {
+            "(not probed yet — press F5)"
+        }));
+    } else {
+        for c in &d.containers {
+            let running = c.status.starts_with("Up");
+            let icon = if running {
+                Span::styled("●", Style::default().fg(NEON_GREEN))
+            } else {
+                Span::styled("○", Style::default().fg(DIM_GREY))
+            };
+            lines.push(Line::from(vec![
+                icon,
+                Span::styled(
+                    format!("  {}", c.name),
+                    Style::default()
+                        .fg(if running { NEON_GREEN } else { DIM_GREY })
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]));
+            lines.push(Line::from(format!("     image:  {}", c.image)));
+            lines.push(Line::from(format!("     status: {}", c.status)));
+            lines.push(Line::from(format!(
+                "     ports:  {}",
+                if c.ports.is_empty() { "(none)" } else { &c.ports }
+            )));
+            lines.push(Line::from(""));
+        }
+    }
+
+    lines.push(Line::from(Span::styled(
+        "Press F5 to re-probe.",
+        Style::default().fg(DIM_GREY),
+    )));
+
+    let p = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .block(fancy_block(" Docker ", NEON_GREEN));
+    f.render_widget(p, area);
 }
 
 // ── Scan tab ──────────────────────────────────────────────────────────
@@ -1423,10 +2523,56 @@ fn draw_config(f: &mut Frame, app: &App, area: Rect) {
 // ── Run tab ───────────────────────────────────────────────────────────
 fn draw_run(f: &mut Frame, app: &App, area: Rect) {
     let rs = app.run.lock().unwrap();
+    let instance_rows = app.instances.len().max(1) as u16;
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(5), Constraint::Min(5)])
+        .constraints([
+            Constraint::Length(instance_rows + 3), // instance selector + papers_dir line + borders
+            Constraint::Length(5),                 // status strip
+            Constraint::Min(5),                     // log pane
+        ])
         .split(area);
+
+    // Instance selector panel
+    let mut inst_lines: Vec<Line> = vec![Line::from(vec![
+        Span::styled("papers_dir: ", Style::default().fg(NEON_CYAN)),
+        Span::raw(app.cfg.papers_dir.clone()),
+        Span::styled("   [D] edit in Config", Style::default().fg(DIM_GREY)),
+    ])];
+    if app.instances.is_empty() {
+        inst_lines.push(Line::from(Span::styled(
+            "(no pipeline instances detected — press L to launch, or F5 to re-scan for external ones)",
+            Style::default().fg(DIM_GREY),
+        )));
+    } else {
+        for (i, inst) in app.instances.iter().enumerate() {
+            let marker = if i == app.selected_instance { "▶ " } else { "  " };
+            let (state_txt, col) = match inst.state {
+                InstanceState::Paused => ("PAUSED", NEON_MAGENTA),
+                _ if inst.pending_stop.is_some() => ("STOPPING", NEON_ORANGE),
+                _ if inst.is_own_child => ("RUNNING", NEON_YELLOW),
+                _ => ("EXTERNAL", NEON_ORANGE),
+            };
+            inst_lines.push(Line::from(vec![
+                Span::styled(marker, Style::default().fg(NEON_YELLOW)),
+                Span::raw(format!("[{}] PID {:<7} {:<24} ", i, inst.pid, inst.script)),
+                Span::styled(
+                    state_txt,
+                    Style::default().fg(col).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(if inst.is_own_child {
+                    "  (own child)"
+                } else {
+                    "  (external)"
+                }),
+            ]));
+        }
+    }
+    let inst_p = Paragraph::new(inst_lines).block(fancy_block(
+        " Instances — [←/→] select · [S] stop · [X] force-kill · [P] pause · [R] resume · [Enter] restart · [D] edit dir ",
+        NEON_CYAN,
+    ));
+    f.render_widget(inst_p, rows[0]);
 
     // Status strip
     let elapsed = rs
@@ -1434,19 +2580,19 @@ fn draw_run(f: &mut Frame, app: &App, area: Rect) {
         .map(|t| t.elapsed().as_secs())
         .unwrap_or(0);
     let (h, m, s) = (elapsed / 3600, (elapsed / 60) % 60, elapsed % 60);
-    // An external match only matters when this TUI has no child of its own —
-    // if we launched it, `rs.child` already covers it (and excludes it from
-    // `external_pipeline` by pid, see detect_external_pipeline_processes).
-    let external = &app.health.external_pipeline;
+    let selected = app.instances.get(app.selected_instance);
     let state_col = if rs.finished {
         match rs.exit_code {
             Some(0) => NEON_GREEN,
             _ => Color::Red,
         }
-    } else if rs.child.is_some() {
-        NEON_YELLOW
-    } else if !external.is_empty() {
-        NEON_ORANGE
+    } else if let Some(inst) = selected {
+        match inst.state {
+            InstanceState::Paused => NEON_MAGENTA,
+            _ if inst.pending_stop.is_some() => NEON_ORANGE,
+            _ if inst.is_own_child => NEON_YELLOW,
+            _ => NEON_ORANGE,
+        }
     } else {
         DIM_GREY
     };
@@ -1456,18 +2602,13 @@ fn draw_run(f: &mut Frame, app: &App, area: Rect) {
             Some(c) => format!("EXITED ({})", c),
             None => "EXITED".into(),
         }
-    } else if rs.child.is_some() {
-        "RUNNING".into()
-    } else if !external.is_empty() {
-        format!(
-            "EXTERNAL (PID {}{})",
-            external[0].0,
-            if external.len() > 1 {
-                format!(" +{}", external.len() - 1)
-            } else {
-                String::new()
-            }
-        )
+    } else if let Some(inst) = selected {
+        let tag = if inst.is_own_child { "own" } else { "external" };
+        match inst.state {
+            InstanceState::Paused => format!("PAUSED ({}, PID {})", tag, inst.pid),
+            _ if inst.pending_stop.is_some() => format!("STOPPING ({}, PID {})", tag, inst.pid),
+            _ => format!("RUNNING ({}, PID {})", tag, inst.pid),
+        }
     } else {
         "IDLE".into()
     };
@@ -1500,13 +2641,13 @@ fn draw_run(f: &mut Frame, app: &App, area: Rect) {
         ]),
     ];
     let status_p = Paragraph::new(status_lines).block(fancy_block(
-        " Status — [L] launch · [X] kill · [c] clear · [↑/↓/PgUp/PgDn] scroll · [End] autoscroll ",
+        " Status — [L] launch new · [c] clear · [↑/↓/PgUp/PgDn] scroll · [End] autoscroll ",
         NEON_MAGENTA,
     ));
-    f.render_widget(status_p, rows[0]);
+    f.render_widget(status_p, rows[1]);
 
     // Log pane
-    let log_area = rows[1];
+    let log_area = rows[2];
     let inner_h = log_area.height.saturating_sub(2);
     let total = rs.log.len() as u16;
     let scroll = if rs.autoscroll {
@@ -1533,7 +2674,7 @@ fn draw_run(f: &mut Frame, app: &App, area: Rect) {
         ),
         NEON_CYAN,
     ));
-    f.render_widget(log_p, rows[1]);
+    f.render_widget(log_p, rows[2]);
 }
 
 fn colourise_log_line(l: &str) -> Line<'static> {
@@ -1586,8 +2727,13 @@ fn draw_help(f: &mut Frame, _app: &App, area: Rect) {
         kv("   Enter          ", "jump to Run"),
         Line::from(""),
         Line::from(" Run panel"),
-        kv("   L              ", "launch paper_processor.py"),
-        kv("   X              ", "kill running process"),
+        kv("   L              ", "launch a new paper_processor.py"),
+        kv("   ←/→            ", "select an instance (own or external)"),
+        kv("   S              ", "stop selected (SIGTERM, escalates to SIGKILL)"),
+        kv("   X              ", "force-kill selected (SIGKILL immediately)"),
+        kv("   P / R          ", "pause (SIGSTOP) / resume (SIGCONT) selected"),
+        kv("   Enter          ", "restart selected (stop, then relaunch via Config)"),
+        kv("   D              ", "jump to Config tab to edit papers_dir"),
         kv("   c              ", "clear log"),
         kv("   ↑/↓/PgUp/PgDn  ", "scroll log"),
         kv("   End            ", "re-enable autoscroll"),
@@ -1687,7 +2833,9 @@ fn draw_help_overlay(f: &mut Frame, area: Rect) {
         kv("  s              ", "scan (Scan panel)"),
         kv("  i              ", "interactive model picker (Config → --model / --code-model)"),
         kv("  L              ", "launch (Run panel)"),
-        kv("  X              ", "kill (Run panel)"),
+        kv("  ←/→ S/X/P/R    ", "select/stop/kill/pause/resume instance (Run panel)"),
+        kv("  Enter          ", "restart selected instance (Run panel)"),
+        kv("  D              ", "edit papers_dir (Run panel)"),
         Line::from(""),
         Line::from(Span::styled(
             "Press any key to dismiss.",

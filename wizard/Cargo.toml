@@ -19,6 +19,7 @@ serde_json = "1"
 walkdir = "2"
 ureq = { version = "2", features = ["json"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
+libc = "0.2"
 
 [profile.release]
 lto = "thin"
