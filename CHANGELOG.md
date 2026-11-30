@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.7.0] — 2026-11-29
+
+### Changed
+- **Project renamed: Lobster Graph → PaperGraph.** GitHub repository renamed `lobster-graph` → `paper-graph`; all in-repo cross-references, installer banners, dashboard titles, snapshot filename templates, and diagram labels updated accordingly. New hand-authored SVG logo (abstract graph-node mark + wordmark, matching the house neon-on-black Graphviz style) replaces the previous AI-generated placeholder image (which was also a JPEG mislabeled with a `.png` extension — now a real PNG).
+- **CITATION.cff reconciled.** `version`/`date-released` were stale (`1.0.0`, 2026-06-04) while `CHANGELOG.md` had already moved to `0.6.x`; now tracks this release.
+
+### Added
+- Three new README badges: a dynamic GitHub release badge, and static Rust/clippy and Neo4j-via-Docker badges (the repo's Rust TUI and Docker-based Neo4j service previously had CI coverage but no corresponding badge).
+
+---
+
 ## [0.6.2] — 2026-11-29
 
 ### Fixed

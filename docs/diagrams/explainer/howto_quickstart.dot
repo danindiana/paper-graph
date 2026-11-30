@@ -1,6 +1,6 @@
 digraph howto {
   graph [bgcolor="black" rankdir=TB fontname="Courier New"
-         label="Lobster Graph — Operator HOWTO (First Run)"
+         label="PaperGraph — Operator HOWTO (First Run)"
          labelloc=t fontcolor="#00FF41" fontsize=17 pad=0.5 ranksep=0.5 nodesep=0.4];
   node  [style=filled fillcolor="#0a0a0a" fontname="Courier New" fontsize=10 penwidth=2.0];
   edge  [fontname="Courier New" fontsize=9 penwidth=2.0 color="#FF00FF"];

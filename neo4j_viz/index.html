@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lobster Graph — Paper Processing Analytics</title>
+  <title>PaperGraph — Paper Processing Analytics</title>
   
   <!-- Modern Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -586,7 +586,7 @@
       <header>
         <div class="brand">
           <i data-lucide="shell" style="color: var(--color-paper); width: 24px; height: 24px;"></i>
-          <h1>LOBSTER GRAPH</h1>
+          <h1>PAPERGRAPH</h1>
           <span>LAN Analytics Node</span>
         </div>
         <div class="stats">
@@ -1095,7 +1095,7 @@
           const a = document.createElement('a');
           a.href = url;
           const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-          a.download = `lobster_graph_state_${timestamp}.json`;
+          a.download = `papergraph_state_${timestamp}.json`;
           a.click();
           URL.revokeObjectURL(url);
       } finally {
@@ -1191,7 +1191,7 @@
                const link = document.createElement("a");
                link.href = dataUrl;
                const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-               link.download = `lobster_graph_4k_export_${timestamp}.png`;
+               link.download = `papergraph_4k_export_${timestamp}.png`;
                document.body.appendChild(link);
                link.click();
                document.body.removeChild(link);

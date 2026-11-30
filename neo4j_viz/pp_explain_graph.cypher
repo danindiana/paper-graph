@@ -1,5 +1,5 @@
 // Explanation graph for the running paper_processor.py instance
-// Label :PPExplain — isolated from the lobster paper graph.
+// Label :PPExplain — isolated from the main paper graph.
 MATCH (n:PPExplain) DETACH DELETE n;
 
 CREATE (proc:PPExplain {id:'proc', kind:'process', name:'paper_processor.py', detail:'PID 104025 · ~17h uptime · TTY pts/6'})

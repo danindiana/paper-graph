@@ -4,26 +4,43 @@
   <!-- Neon green border -->
   <rect x="1" y="1" width="818" height="118" fill="none" stroke="#00FF41" stroke-width="1.5" rx="4"/>
 
-  <!-- Left accent bar -->
-  <rect x="28" y="22" width="4" height="76" fill="#00FF41"/>
+  <!-- Graph-node mark: a small abstract knowledge graph, echoing the real Neo4j graph -->
+  <g stroke-width="1.6">
+    <line x1="40" y1="28" x2="95" y2="28" stroke="#00FF41"/>
+    <line x1="40" y1="28" x2="67" y2="58" stroke="#00FF41"/>
+    <line x1="95" y1="28" x2="67" y2="58" stroke="#00FF41"/>
+    <line x1="95" y1="28" x2="95" y2="58" stroke="#00FF41"/>
+    <line x1="95" y1="58" x2="123" y2="58" stroke="#00FF41"/>
+    <line x1="67" y1="58" x2="40" y2="90" stroke="#00FFFF"/>
+    <line x1="123" y1="58" x2="140" y2="90" stroke="#FF00FF"/>
+  </g>
+  <g stroke-width="2">
+    <circle cx="40" cy="28" r="6" fill="#0a0a0a" stroke="#00FF41"/>
+    <circle cx="95" cy="28" r="6" fill="#0a0a0a" stroke="#00FF41"/>
+    <circle cx="67" cy="58" r="6" fill="#0a0a0a" stroke="#00FF41"/>
+    <circle cx="95" cy="58" r="6" fill="#0a0a0a" stroke="#00FF41"/>
+    <circle cx="123" cy="58" r="6" fill="#0a0a0a" stroke="#00FF41"/>
+    <circle cx="40" cy="90" r="6" fill="#0a0a0a" stroke="#00FFFF"/>
+    <circle cx="140" cy="90" r="6" fill="#0a0a0a" stroke="#FF00FF"/>
+  </g>
 
   <!-- Primary text: project name -->
-  <text x="48" y="62"
+  <text x="190" y="62"
         font-family="&quot;Courier New&quot;, Courier, monospace"
         font-size="50"
         font-weight="bold"
         fill="#00FF41"
-        letter-spacing="-1">paper-processor</text>
+        letter-spacing="-1">PAPERGRAPH</text>
 
   <!-- Magenta separator line -->
-  <line x1="48" y1="76" x2="772" y2="76" stroke="#FF00FF" stroke-width="1"/>
+  <line x1="190" y1="76" x2="772" y2="76" stroke="#FF00FF" stroke-width="1"/>
 
   <!-- Secondary text: subtitle -->
-  <text x="48" y="98"
+  <text x="190" y="98"
         font-family="&quot;Courier New&quot;, Courier, monospace"
         font-size="18"
         fill="#00FFFF"
-        letter-spacing="1">AI/ML Research Paper Pipeline  ·  local LLMs  ·  neon diagrams</text>
+        letter-spacing="1">AI/ML Papers  ·  Neo4j Graph  ·  Local LLMs</text>
 
   <!-- Right corner accent dots -->
   <circle cx="790" cy="22" r="3" fill="#FF00FF"/>

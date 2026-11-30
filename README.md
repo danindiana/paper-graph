@@ -1,17 +1,20 @@
-# Lobster Graph
+# PaperGraph
 
 <p align="center">
-  <img src="docs/logo.png" alt="Lobster Graph logo" width="600">
+  <img src="docs/logo.png" alt="PaperGraph logo" width="600">
 </p>
 
 <p align="center">
-  <a href="https://github.com/danindiana/lobster-graph/actions/workflows/lint.yml"><img src="https://github.com/danindiana/lobster-graph/actions/workflows/lint.yml/badge.svg" alt="Lint & Test Status"></a>
+  <a href="https://github.com/danindiana/paper-graph/actions/workflows/lint.yml"><img src="https://github.com/danindiana/paper-graph/actions/workflows/lint.yml/badge.svg" alt="Lint & Test Status"></a>
+  <a href="https://github.com/danindiana/paper-graph/releases"><img src="https://img.shields.io/github/v/release/danindiana/paper-graph?style=flat-square" alt="Latest Release"></a>
   <a href="https://python.org"><img src="https://img.shields.io/badge/python-3.10+-blue.svg?style=flat-square" alt="Python Version"></a>
   <a href="https://ubuntu.com"><img src="https://img.shields.io/badge/OS-Ubuntu_Linux-E95420.svg?style=flat-square&logo=ubuntu" alt="Ubuntu"></a>
   <a href="https://nvidia.com"><img src="https://img.shields.io/badge/GPU-RTX_5080_|_3080-76B900.svg?style=flat-square&logo=nvidia" alt="NVIDIA GPUs"></a>
   <a href="#vram-residency--swap-optimization"><img src="https://img.shields.io/badge/VRAM-Zero--Swap_Concurrency-9cf.svg?style=flat-square" alt="Zero-Swap Concurrency"></a>
   <a href="https://ollama.com"><img src="https://img.shields.io/badge/ollama-resident-orange.svg?style=flat-square" alt="Ollama Resident"></a>
   <a href="https://neo4j.com"><img src="https://img.shields.io/badge/neo4j-graph-blue.svg?style=flat-square" alt="Neo4j Graph"></a>
+  <a href="https://neo4j.com"><img src="https://img.shields.io/badge/neo4j-docker-blue.svg?style=flat-square&logo=docker" alt="Neo4j via Docker"></a>
+  <a href="https://github.com/danindiana/paper-graph/actions/workflows/lint.yml"><img src="https://img.shields.io/badge/rust-clippy-DEA584.svg?style=flat-square&logo=rust" alt="Rust TUI Clippy"></a>
   <a href="https://github.com/facebookresearch/faiss"><img src="https://img.shields.io/badge/vector_search-FAISS-red.svg?style=flat-square" alt="FAISS Vector Search"></a>
   <a href="https://huggingface.co/BAAI/bge-m3"><img src="https://img.shields.io/badge/embeddings-BAAI%2Fbge--m3-9cf.svg?style=flat-square" alt="bge-m3 Embeddings"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License"></a>
@@ -23,7 +26,7 @@ This repository includes a specialized **VRAM Concurrent Resident Fork** and a s
 
 ---
 
-> **New to Lobster Graph?** Check out the [Overview for Researchers](docs/OVERVIEW.md) to learn exactly what it does, why it's useful, and what hardware you need to run it.
+> **New to PaperGraph?** Check out the [Overview for Researchers](docs/OVERVIEW.md) to learn exactly what it does, why it's useful, and what hardware you need to run it.
 
 ---
 

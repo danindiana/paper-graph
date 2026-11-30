@@ -234,7 +234,7 @@ file trees.
 
 ### Purpose
 
-The Neo4j database is the persistent backing store for the Lobster Graph knowledge graph. `neo4j_viz/neo4j_importer.py` continuously syncs processed dossier metadata from the shared `paper_store` SQLite database (`papers.db`, see "Output layout") into Neo4j, building a typed graph of papers, concepts, theorems, algorithms, and cross-references. The optional web dashboards (`neo4j_viz/webgl.html`, CosmosGL) query this graph to visualize connectivity, enable interactive exploration, and export subgraph snapshots.
+The Neo4j database is the persistent backing store for the PaperGraph knowledge graph. `neo4j_viz/neo4j_importer.py` continuously syncs processed dossier metadata from the shared `paper_store` SQLite database (`papers.db`, see "Output layout") into Neo4j, building a typed graph of papers, concepts, theorems, algorithms, and cross-references. The optional web dashboards (`neo4j_viz/webgl.html`, CosmosGL) query this graph to visualize connectivity, enable interactive exploration, and export subgraph snapshots.
 
 ### systemd Configuration
 
@@ -317,7 +317,7 @@ Unit: `/etc/systemd/system/cosmos-dashboard.service`
 
 ```ini
 [Unit]
-Description=Lobster Graph CosmosGL Dashboard (neo4j_viz/cosmos_server.py)
+Description=PaperGraph CosmosGL Dashboard (neo4j_viz/cosmos_server.py)
 After=network.target paper-processor-neo4j.service
 Wants=paper-processor-neo4j.service
 
@@ -329,8 +329,8 @@ ExecStart=/home/jeb/programs/python_programs/paper_processor/.venv/bin/python ne
 Restart=always
 RestartSec=5
 
-ExecStartPost=-/usr/bin/wall "CosmosGL dashboard (Lobster Graph) is UP — http://%H:8686"
-ExecStopPost=-/usr/bin/wall "CosmosGL dashboard (Lobster Graph) is DOWN (was on port 8686)"
+ExecStartPost=-/usr/bin/wall "CosmosGL dashboard (PaperGraph) is UP — http://%H:8686"
+ExecStopPost=-/usr/bin/wall "CosmosGL dashboard (PaperGraph) is DOWN (was on port 8686)"
 
 [Install]
 WantedBy=multi-user.target

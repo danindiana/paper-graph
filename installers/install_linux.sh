@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # installers/install_linux.sh
 # ─────────────────────────────────────────────────────────────────────────────
-# Baremetal Linux Installer for Lobster Graph (Paper Processor)
+# Baremetal Linux Installer for PaperGraph
 # Optimized for NVIDIA stack environments (Ubuntu/Debian)
 # ─────────────────────────────────────────────────────────────────────────────
 set -e
@@ -18,7 +18,7 @@ ok()   { echo -e "${GREEN}✓  $*${RESET}"; }
 warn() { echo -e "${YELLOW}⚠  $*${RESET}"; }
 fail() { echo -e "${RED}✗  $*${RESET}"; exit 1; }
 
-echo -e "\n${BOLD}🦞  Lobster Graph — Linux Setup${RESET}\n"
+echo -e "\n${BOLD}PaperGraph — Linux Setup${RESET}\n"
 
 # 1. Check for NVIDIA Driver/Toolkit
 log "Checking NVIDIA Hardware Stack..."
@@ -69,7 +69,7 @@ fi
 
 # 5. Neo4j Instructions
 log "Checking Neo4j..."
-echo -e "Lobster Graph visualizer requires Neo4j graph database."
+echo -e "PaperGraph visualizer requires Neo4j graph database."
 echo -e "Recommended deployment via Docker:"
 echo -e "  ${BOLD}docker run -d --name paper-processor-neo4j -v \"\$(pwd)/neo4j_viz/data:/data\" -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/password123 neo4j:latest${RESET}"
 

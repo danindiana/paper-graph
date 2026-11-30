@@ -11,7 +11,7 @@ Currently, only the latest version of the main branch is supported with security
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability within Lobster Graph, please do not open a public issue. 
+If you discover a security vulnerability within PaperGraph, please do not open a public issue. 
 Instead, please send an e-mail to the repository maintainer or open a private security advisory through GitHub.
 
 We will endeavor to respond to all vulnerability reports as soon as possible, and work with you to verify and resolve the issue.

@@ -9,7 +9,7 @@
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 388.02)">
 <title>future</title>
 <polygon fill="black" stroke="transparent" points="-36,36 -36,-388.02 1333,-388.02 1333,36 -36,36"/>
-<text text-anchor="middle" x="648.5" y="-334.42" font-family="Courier New" font-size="17.00" fill="#00ff41">Lobster Graph — Future Directions Roadmap (impact × effort)</text>
+<text text-anchor="middle" x="648.5" y="-334.42" font-family="Courier New" font-size="17.00" fill="#00ff41">PaperGraph — Future Directions Roadmap (impact × effort)</text>
 <g id="clust1" class="cluster">
 <title>cluster_done</title>
 <polygon fill="black" stroke="#00ff41" stroke-dasharray="5,2" points="32,-238.02 32,-317.02 1289,-317.02 1289,-238.02 32,-238.02"/>

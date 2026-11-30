@@ -9,7 +9,7 @@
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 1268.14)">
 <title>howto</title>
 <polygon fill="black" stroke="transparent" points="-36,36 -36,-1268.14 558,-1268.14 558,36 -36,36"/>
-<text text-anchor="middle" x="261" y="-1214.54" font-family="Courier New" font-size="17.00" fill="#00ff41">Lobster Graph — Operator HOWTO (First Run)</text>
+<text text-anchor="middle" x="261" y="-1214.54" font-family="Courier New" font-size="17.00" fill="#00ff41">PaperGraph — Operator HOWTO (First Run)</text>
 <!-- start -->
 <g id="node1" class="node">
 <title>start</title>
