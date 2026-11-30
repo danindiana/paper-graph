@@ -56,6 +56,14 @@ Built automatically by `install.sh`/`setup_paper_processor.sh` (or manually: `ca
 * **Docker**: every container on the host, running or stopped, live from `docker ps -a`.
 * **Run tab process control**: select any detected pipeline instance — this TUI's own launch, or one started externally — with `←`/`→`, then **stop** (`S`, graceful `SIGTERM` escalating to `SIGKILL`), **force-kill** (`X`), **pause**/**resume** (`P`/`R`, raw `SIGSTOP`/`SIGCONT`), **restart** (`Enter`, graceful stop then relaunch using the Run tab's current Config), or jump straight to editing `papers_dir` (`D`).
 
+### The Graph Itself
+
+Both browser dashboards — `neo4j_viz/webgl.html` (3D force-directed, `neo4j-driver` over Bolt) and `neo4j_viz/cosmos_dashboard.html` (CosmosGL, GPU-precomputed layout over HTTP) — rendering live production data:
+
+| webgl.html | CosmosGL |
+|---|---|
+| ![webgl.html rendering a live neighborhood of the production graph](docs/screenshots/webgl-production-graph.jpg) | ![CosmosGL rendering a slice of the production graph](docs/screenshots/cosmosgl-production-graph.jpg) |
+
 ---
 
 ## Technical Features

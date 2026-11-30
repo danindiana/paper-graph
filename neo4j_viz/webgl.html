@@ -10,6 +10,34 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   
+  <!-- 3d-force-graph expects a Node-style `process` global for env detection;
+       browsers have none, so without this shim it throws
+       "ReferenceError: process is not defined" deep in its render path and
+       the WebGL scene silently never initializes. Its force-layout math also
+       runs inside a Web Worker, which has its own isolated global scope (no
+       access to `window`), so the shim has to be injected into worker source
+       too — done here by wrapping the Worker constructor to prepend it. -->
+  <script>
+    window.process = window.process || { env: {} };
+    (function () {
+      var OrigWorker = window.Worker;
+      if (!OrigWorker) return;
+      window.Worker = function (scriptURL, options) {
+        try {
+          var xhr = new XMLHttpRequest();
+          xhr.open("GET", scriptURL, false);
+          xhr.send(null);
+          var src = "self.process = self.process || { env: {} };\n" + xhr.responseText;
+          var blobUrl = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
+          return new OrigWorker(blobUrl, options);
+        } catch (e) {
+          return new OrigWorker(scriptURL, options);
+        }
+      };
+      window.Worker.prototype = OrigWorker.prototype;
+    })();
+  </script>
+
   <!-- Vis.js Network Library -->
   <script src="https://unpkg.com/3d-force-graph"></script>
   
@@ -754,13 +782,19 @@
           graphWorker.onmessage = function(e) {
               if (e.data.type === 'CONNECTED') {
                   document.getElementById("connection-overlay").style.display = "none";
-                  
+
+                  // Max Nodes slider: >=3000 means "ALL" (no server-side
+                  // limit), matching filterGraph()'s own convention — keeps
+                  // the query's cap and the UI's render filter in agreement.
+                  const sliderVal = parseInt(document.getElementById("max-nodes-slider")?.value || "3000");
+                  const maxNodes = sliderVal >= 3000 ? null : sliderVal;
+
                   // Load data gracefully over time via worker stream
-                  graphWorker.postMessage({ type: 'FETCH_GRAPH', isLight: document.body.classList.contains('light-mode') });
-                  
+                  graphWorker.postMessage({ type: 'FETCH_GRAPH', isLight: document.body.classList.contains('light-mode'), maxNodes });
+
                   // Trigger server sync in background, which will update graph again if changes occur
                   fetch('/api/sync').then(() => {
-                      graphWorker.postMessage({ type: 'FETCH_GRAPH', isLight: document.body.classList.contains('light-mode') });
+                      graphWorker.postMessage({ type: 'FETCH_GRAPH', isLight: document.body.classList.contains('light-mode'), maxNodes });
                   }).catch(err => console.error(err));
               } else if (e.data.type === 'BATCH') {
                   if (!network) drawNetwork();
@@ -875,7 +909,6 @@
       const container = document.getElementById("graph-network");
       network = ForceGraph3D()(container)
           .numDimensions(2)
-          .backgroundColor('transparent')
           .nodeLabel(n => escapeHtml(n.title))
           .nodeColor(n => "cyan")
           .nodeVal(n => n.size / 5)

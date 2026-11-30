@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **README: production graph screenshots** — `webgl.html` and CosmosGL rendering live production data, placed under the `paper-wizard` section.
+
+### Fixed
+- **`webgl.html` didn't render at all** — three.js's `3d-force-graph` (loaded unpinned from unpkg, so it drifted to whatever's newest) threw two separate uncaught errors that silently aborted the WebGL scene before anything appeared: (1) `ReferenceError: process is not defined`, thrown from inside the library's Web Worker (which has its own isolated global scope — a `window.process` shim on the main thread doesn't reach it), fixed by wrapping the `Worker` constructor to prepend a `self.process` polyfill into worker source before it runs; (2) `.backgroundColor('transparent')` — `"transparent"` isn't a value `THREE.Color` can parse (it's a CSS alpha keyword, not a color), fixed by simply not calling `.backgroundColor()` at all, which leaves the canvas transparent by default.
+- **`webgl.html`/`worker_webgl.js`: the Max Nodes slider didn't limit anything** — `worker_webgl.js`'s Cypher query (`MATCH (n) OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m`) had no `LIMIT` at all; "Max Nodes" was purely a client-side post-filter applied after the fact, so every "Initialize Dashboard" streamed the *entire* graph (374k+ nodes in production) over Bolt regardless of the slider. Now threads the slider's value through to the worker as `maxNodes` and adds `WITH n LIMIT $limit` before the relationship expansion. Caveat found during testing: this caps the *seed* node set, not the total result — `OPTIONAL MATCH (n)-[r]->(m)` still expands to every neighbor of those seed nodes uncapped, so total node/edge counts can still exceed the slider value when seed nodes have high degree. A real, much smaller remaining gap (seconds instead of streaming the whole DB), left as a known follow-up rather than restructured into a two-phase query right now.
+
 ---
 
 ## [0.8.0] — 2026-11-30

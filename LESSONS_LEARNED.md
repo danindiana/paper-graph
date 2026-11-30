@@ -7,6 +7,16 @@ remembering. Most recent entries first.
 
 ---
 
+## 2026-11-29 — Unpinned CDN Script Tags Rot Silently
+
+**What happened:** Taking a screenshot of `webgl.html` for the README, the graph never rendered — just a blank canvas, no visible error without opening devtools. Console showed `ReferenceError: process is not defined` inside `https://unpkg.com/3d-force-graph`, then after fixing that, `Couldn't parse the color string` from a `.backgroundColor('transparent')` call.
+
+**Root cause:** `<script src="https://unpkg.com/3d-force-graph">` has no version pin, so it always serves whatever the maintainer published most recently — the HTML/JS integration code was written against some earlier version's behavior (tolerant of `'transparent'`, no Node-style `process` check) and silently drifted out of sync as the library kept shipping. Nothing in this repo changed; the bug appeared purely from time passing. A second, sharper gotcha while fixing it: the library's force-layout math runs inside a Web Worker, which has its own isolated global scope — a `window.process = {...}` polyfill on the main document does nothing for code running inside that worker. The fix had to wrap the `Worker` constructor itself to prepend the polyfill into worker source before it executes.
+
+**Lesson:** Any `<script src="https://unpkg.com/<package>">` with no version in the URL is a live, unreviewed, auto-updating dependency — pin it (`https://unpkg.com/<package>@<version>`) unless you genuinely want to ride the latest release sight-unseen. And when debugging a client-side library that silently fails: check whether it offloads work to a Web Worker before assuming a `window.*` polyfill reaches everywhere the code runs.
+
+---
+
 ## 2026-11-29 — `docker stop` Races a systemd Unit's Restart Policy
 
 **What happened:** `paper-wizard`'s new Graphs-tab backup feature did `docker stop <container>` → `docker run --rm --volumes-from <container> ... neo4j-admin database dump` → `docker start <container>`, mirroring the existing `snapshot_db.sh`. Run against `paper-processor-neo4j` for the first time, it crashed the live database with a `FileLockException` on `database_lock`.

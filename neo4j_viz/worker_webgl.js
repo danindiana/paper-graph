@@ -29,8 +29,17 @@ self.onmessage = function(e) {
         let cCount = 0;
         
         const isLight = e.data.isLight;
+        // Max Nodes in the UI used to be a purely client-side render filter —
+        // this query had no LIMIT at all, so every "Initialize Dashboard"
+        // streamed the entire graph (374k+ nodes in production) regardless of
+        // the slider. `WITH n LIMIT $limit` caps the actual query at the
+        // slider's value before expanding relationships, so the two agree.
+        const maxNodes = Number.isFinite(e.data.maxNodes) ? e.data.maxNodes : null;
+        const query = maxNodes
+            ? "MATCH (n) WITH n LIMIT $limit OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m"
+            : "MATCH (n) OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m";
 
-        session.run("MATCH (n) OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m")
+        session.run(query, maxNodes ? { limit: neo4j.int(maxNodes) } : {})
             .subscribe({
                 onNext: record => {
                     const n = record.get('n');
