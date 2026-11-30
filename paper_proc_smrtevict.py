@@ -33,7 +33,7 @@ import sys
 import textwrap
 import threading
 import time
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -1696,7 +1696,7 @@ def main():
     _install_signal_handlers()
 
     # ── Health check ───────────────────────────────────────────────────────
-    print(f"\n  🦞  OpenClaw Paper Processor")
+    print("\n  🦞  OpenClaw Paper Processor")
     print(f"  {'─'*40}")
     ok = health_check_ollama() if args.backend == "ollama" else health_check_openclaw()
     if not ok:
@@ -1866,7 +1866,7 @@ def main():
 
     if args.workers > 1:
         print(f"  ⚡ Parallel mode: {args.workers} workers")
-        print(f"  ⚠️   Ensure models fit in VRAM when running concurrently!\n")
+        print("  ⚠️   Ensure models fit in VRAM when running concurrently!\n")
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures = {pool.submit(processor.process, pdf): pdf for pdf in pdfs}
             remaining = set(futures)

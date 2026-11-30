@@ -71,7 +71,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         # Intercept /api/sync to trigger Neo4j import
         if path == "/api/sync":
-            import subprocess, json
+            import subprocess
+            import json
             try:
                 subprocess.run([sys.executable, "neo4j_importer.py", str(DB_PATH)], cwd=DASHBOARD_DIR)
                 self.send_response(200)
@@ -114,7 +115,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                         self.end_headers()
                         self.wfile.write(b'{"status":"ok"}')
                         return
-                except:
+                except Exception:
                     pass
             self.send_response(400)
             self.end_headers()
@@ -124,7 +125,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             content_length = int(self.headers.get('Content-Length', 0))
             if content_length > 0:
                 body = self.rfile.read(content_length)
-                import json, time, os, zipfile
+                import json
+                import time
+                import zipfile
                 try:
                     import pandas as pd
                     data = json.loads(body.decode('utf-8'))
@@ -192,12 +195,12 @@ def run():
     server_address = ('0.0.0.0', PORT)
     httpd = ThreadingHTTPServer(server_address, DashboardHandler)
     
-    print(f"\nPAPERGRAPH DASHBOARD SERVER")
-    print(f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+    print("\nPAPERGRAPH DASHBOARD SERVER")
+    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print(f"🟢 Local: http://localhost:{PORT}")
     print(f"🟢 LAN:   http://{lan_ip}:{PORT}")
     print(f"📂 Database: {DB_PATH}")
-    print(f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print("Press Ctrl+C to terminate the web server.\n")
     
     try:

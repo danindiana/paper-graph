@@ -218,7 +218,6 @@ def main():
     conflicts: List[str] = []
     per_tree_counts: Dict[str, int] = {}
     for tree_path, source_corpus, _ in REAL_TREES:
-        before = len(all_slug_to_hash)
         slug_map = migrate_real_tree(conn, tree_path, source_corpus, conflicts)
         all_slug_to_hash.update(slug_map)
         per_tree_counts[source_corpus] = len(slug_map)

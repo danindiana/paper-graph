@@ -57,7 +57,6 @@ def manage_visualization():
     print()
     
     # Check status
-    neo4j_running = False
     server_running = False
     
     # Check neo4j docker container status
@@ -65,7 +64,6 @@ def manage_visualization():
         r = subprocess.run(["docker", "ps", "--filter", "name=paper-processor-neo4j", "--format", "{{.Status}}"],
                            capture_output=True, text=True)
         if r.stdout.strip():
-            neo4j_running = True
             neo4j_status = f"{NEON_GREEN}ACTIVE ({r.stdout.strip()}){RESET}"
         else:
             neo4j_status = f"{NEON_ORANGE}INACTIVE (Stopped){RESET}"
@@ -107,7 +105,7 @@ def manage_visualization():
     ], default_val=1)
     
     if action == 1:
-        print(f"\n  🔄 Starting services...")
+        print("\n  🔄 Starting services...")
         # Start Neo4j
         try:
             os.chdir("neo4j_viz")
@@ -124,10 +122,10 @@ def manage_visualization():
                 print("  🖥️   Spawning Dashboard Web Server in background...")
             except Exception as e:
                 print(f"  ❌ Error spawning web server: {e}")
-        print(f"\n  ✅ Services initialized! Access the dashboard at http://localhost:8585")
+        print("\n  ✅ Services initialized! Access the dashboard at http://localhost:8585")
         time.sleep(2)
     elif action == 2:
-        print(f"\n  🔄 Stopping services...")
+        print("\n  🔄 Stopping services...")
         # Stop Neo4j
         try:
             os.chdir("neo4j_viz")
@@ -142,10 +140,10 @@ def manage_visualization():
             print("  🛑 Stopped Dashboard Web Server process.")
         except Exception:
             pass
-        print(f"\n  ✅ Services stopped successfully.")
+        print("\n  ✅ Services stopped successfully.")
         time.sleep(2)
     elif action == 3:
-        print(f"\n  🔄 Restarting services...")
+        print("\n  🔄 Restarting services...")
         # Stop first
         try:
             os.chdir("neo4j_viz")
@@ -165,41 +163,41 @@ def manage_visualization():
         except Exception:
             os.chdir("..")
         subprocess.Popen([sys.executable, "neo4j_viz/server.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print(f"\n  ✅ Services restarted successfully!")
+        print("\n  ✅ Services restarted successfully!")
         time.sleep(2)
         
     elif action == 4:
-        print(f"\n  🔄 Creating Native Database Snapshot...")
+        print("\n  🔄 Creating Native Database Snapshot...")
         try:
             subprocess.run(["bash", "snapshot_db.sh"])
         except Exception as e:
             print(f"  ❌ Error running snapshot script: {e}")
-        input(f"\n  Press Enter to continue...")
+        input("\n  Press Enter to continue...")
 
     elif action == 5:
         clear_screen()
         print(f"  {BOLD}{NEON_CYAN}🌐 NETWORK & REMOTE ACCESS SETUP{RESET}")
         print(f"  {'━'*60}")
         print(f"\n  {BOLD}1. LAN Access (Same Network){RESET}")
-        print(f"     Both the Dashboard and Neo4j database automatically bind to 0.0.0.0.")
-        print(f"     Simply go to a browser on another device and enter:")
+        print("     Both the Dashboard and Neo4j database automatically bind to 0.0.0.0.")
+        print("     Simply go to a browser on another device and enter:")
         print(f"     {NEON_GREEN}http://<YOUR_LAN_IP>:8585{RESET}  (webgl.html — manually started)")
         print(f"     {NEON_GREEN}http://<YOUR_LAN_IP>:8686{RESET}  (CosmosGL — systemd: cosmos-dashboard.service)")
-        print(f"     (Note: Ensure your firewall allows inbound TCP on ports 8585, 8686 and 7687)")
+        print("     (Note: Ensure your firewall allows inbound TCP on ports 8585, 8686 and 7687)")
         
         print(f"\n  {BOLD}2. Remote Internet Access (Secure SSH Tunnel){RESET}")
-        print(f"     Since Neo4j uses a separate port (7687) from the web server (8585),")
-        print(f"     the most secure way to access the graph remotely is via SSH forwarding:")
+        print("     Since Neo4j uses a separate port (7687) from the web server (8585),")
+        print("     the most secure way to access the graph remotely is via SSH forwarding:")
         print(f"     {NEON_GREEN}ssh -L 8585:localhost:8585 -L 7687:localhost:7687 <your_user>@<your_server_ip>{RESET}")
-        print(f"     Then just open http://localhost:8585 on your local machine.")
+        print("     Then just open http://localhost:8585 on your local machine.")
 
         print(f"\n  {BOLD}3. Remote Internet Access (Public Port Forwarding / Ngrok){RESET}")
-        print(f"     To expose to the public internet using Ngrok, you need a paid tier to forward")
-        print(f"     multiple ports simultaneously, or use Cloudflared tunnels:")
+        print("     To expose to the public internet using Ngrok, you need a paid tier to forward")
+        print("     multiple ports simultaneously, or use Cloudflared tunnels:")
         print(f"     {NEON_GREEN}ngrok http 8585{RESET} (For the Dashboard UI)")
         print(f"     {NEON_GREEN}ngrok tcp 7687{RESET}  (For the Bolt DB Stream)")
         
-        input(f"\n  Press Enter to return...")
+        input("\n  Press Enter to return...")
 
     elif action == 6:
         return
@@ -252,7 +250,7 @@ def launch_pipeline():
                 print(f"\n  🔄 Starting isolated GPU backends via {BACKEND_SCRIPT_PATH}...")
                 # Run the bash script as a detached background process
                 subprocess.Popen(["bash", BACKEND_SCRIPT_PATH], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                print(f"  ⏳ Waiting 5 seconds for Ollama servers to initialize...")
+                print("  ⏳ Waiting 5 seconds for Ollama servers to initialize...")
                 time.sleep(5)
                 primary_url = "http://localhost:11434"
                 code_url = "http://localhost:11435"
@@ -346,7 +344,7 @@ def launch_pipeline():
         main()
         return
 
-    print(f"\n  🚀 Launching pipeline process...\n")
+    print("\n  🚀 Launching pipeline process...\n")
     
     # os.execvp will replace the current process image with the new script
     os.execvp("python3", cmd)
@@ -355,7 +353,7 @@ def main():
     clear_screen()
     print(f"  {BOLD}{NEON_CYAN}🦞 DUAL-GPU VRAM-RESIDENT CONTROL CENTER{RESET}")
     print(f"  {'━'*60}")
-    print(f"  Manage the dual-GPU zero-swap resident pipeline and graph dashboard.")
+    print("  Manage the dual-GPU zero-swap resident pipeline and graph dashboard.")
     print()
 
     choice = prompt_choice("Select operation", [
