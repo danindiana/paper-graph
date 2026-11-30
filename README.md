@@ -112,20 +112,33 @@ By sizing down the models to fit concurrently inside VRAM and binding Ollama dae
 
 ## Getting Started
 
-### 1. Prerequisites
-* **OS**: Linux (Ubuntu 22.04+ recommended)
-* **GPU**: Dual-GPU pool (NVIDIA RTX 5080 + RTX 3080 or equivalent)
-* **API**: [Ollama](https://ollama.com/) running locally
-* **System Packages**: `graphviz` (for diagram rendering)
+### 1. One-Line Install (Linux)
+```bash
+curl -fsSL https://raw.githubusercontent.com/danindiana/paper-graph/main/install.sh | bash
+```
+Clones the repo to `~/paper-graph` (override with `PAPERGRAPH_DIR=/your/path`) and runs the full environment setup: system packages (`graphviz`, `tesseract-ocr`, `python3-venv`), a `.venv` with every Python dependency, [Ollama](https://ollama.com/) (installed if missing), a Neo4j startup hint via the repo's own `neo4j_viz/docker-compose.yml`, a GPU check, and the Rust `paper-wizard` TUI build.
 
-### 2. Spawning Split Endpoints
+Prefer to read a script before piping it into `bash`? That's a reasonable instinct — inspect it first:
+```bash
+curl -fsSL https://raw.githubusercontent.com/danindiana/paper-graph/main/install.sh -o install.sh
+less install.sh      # review it
+bash install.sh
+```
+Already have the repo cloned? Just run `./setup_paper_processor.sh` directly — `install.sh` detects an existing checkout and delegates to the same script.
+
+### 2. Prerequisites
+* **OS**: Linux (Ubuntu 22.04+ recommended)
+* **GPU**: Dual-GPU pool (NVIDIA RTX 5080 + RTX 3080 or equivalent) — hardware the installer can check for but not provide
+* **API**: [Ollama](https://ollama.com/) running locally — installed automatically by step 1 if missing
+
+### 3. Spawning Split Endpoints
 To start the isolated, VRAM-locked Ollama daemons:
 ```bash
 chmod +x docs/sessions/2026-06-04T14-03-40_gpu_telemetry/start_isolated_backends.sh
 ./docs/sessions/2026-06-04T14-03-40_gpu_telemetry/start_isolated_backends.sh
 ```
 
-### 3. Launching the Interactive CLI Wizard
+### 4. Launching the Interactive CLI Wizard
 To configure your run options, pick papers, choose models, and run:
 ```bash
 ./vram_wizard.py
@@ -133,7 +146,7 @@ To configure your run options, pick papers, choose models, and run:
 
 ![Quickstart Flowchart](docs/diagrams/explainer/howto_quickstart.svg)
 
-### 4. Running the Telemetry Monitor
+### 5. Running the Telemetry Monitor
 To check GPU core load, temperature, power, and Ollama VRAM allocations in real-time:
 ```bash
 python3 docs/sessions/2026-06-04T14-03-40_gpu_telemetry/telemetry_monitor.py

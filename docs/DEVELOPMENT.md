@@ -145,7 +145,10 @@ backend, add a similar probe function here.
 ```
 paper_processor.py     Main pipeline (Python)
 requirements.txt       Python deps
-setup_paper_processor.sh  One-shot environment setup
+install.sh             curl-able bootstrap: clones the repo if needed, then
+                        runs setup_paper_processor.sh
+setup_paper_processor.sh  One-shot environment setup (venv, system packages,
+                        Ollama, Neo4j, GPU check, Rust wizard build)
 wizard/
   src/main.rs          Ratatui TUI (all wizard logic in one file)
   Cargo.toml

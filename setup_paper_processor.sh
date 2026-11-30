@@ -19,7 +19,10 @@ ok()   { echo -e "${GREEN}✓  $*${RESET}"; }
 warn() { echo -e "${YELLOW}⚠  $*${RESET}"; }
 fail() { echo -e "${RED}✗  $*${RESET}"; exit 1; }
 
-echo -e "\n${BOLD}🦞  Paper Processor — Setup${RESET}\n"
+echo -e "\n${BOLD}PaperGraph — Setup${RESET}\n"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
 
 # ── 1. System packages ─────────────────────────────────────────────────────
 log "Installing system packages …"
@@ -31,16 +34,21 @@ sudo apt-get install -y \
     python3-venv      \
     tesseract-ocr     \
     tesseract-ocr-eng \
+    curl              \
     || fail "apt-get install failed"
 ok "System packages installed"
 
-# ── 2. Python packages ─────────────────────────────────────────────────────
-log "Installing Python packages …"
-pip install --break-system-packages --upgrade \
-    pymupdf   \
-    requests  \
-    || fail "pip install failed"
-ok "Python packages installed"
+# ── 2. Virtual environment & Python packages ───────────────────────────────
+log "Configuring Python virtual environment …"
+if [ ! -d ".venv" ]; then
+    python3 -m venv .venv
+    ok "Virtual environment created at ${SCRIPT_DIR}/.venv"
+fi
+# shellcheck disable=SC1091
+source .venv/bin/activate
+pip install --upgrade pip --quiet
+pip install -r requirements.txt || fail "pip install failed"
+ok "Python packages installed into .venv (from requirements.txt)"
 
 # ── 3. Verify graphviz `dot` ───────────────────────────────────────────────
 if command -v dot &>/dev/null; then
@@ -58,13 +66,32 @@ else
     warn "tesseract not found in PATH — OCR fallback will be skipped"
 fi
 
-# ── 4. Verify Ollama ───────────────────────────────────────────────────────
+# ── 4. Verify / install Ollama ─────────────────────────────────────────────
 log "Checking Ollama …"
+if ! command -v ollama &>/dev/null; then
+    warn "Ollama not found. Installing via the official script …"
+    curl -fsSL https://ollama.com/install.sh | sh \
+        && ok "Ollama installed" \
+        || warn "Ollama install failed — install manually: https://ollama.com/download"
+fi
 if curl -s --max-time 5 http://localhost:11434/api/tags | python3 -c "import sys,json; d=json.load(sys.stdin); print(f'  models available: {len(d[\"models\"])}')" 2>/dev/null; then
     ok "Ollama reachable at http://localhost:11434"
 else
     warn "Ollama not reachable — start it with:  ollama serve"
     warn "Then pull any missing models (examples below)"
+fi
+
+# ── 4b. Neo4j (graph database) ─────────────────────────────────────────────
+log "Checking Neo4j …"
+if curl -s --max-time 2 http://localhost:7474 &>/dev/null; then
+    ok "Neo4j already reachable at http://localhost:7474"
+elif command -v docker &>/dev/null; then
+    ok "Docker found — Neo4j can be started with the repo's own compose file:"
+    echo "  cd ${SCRIPT_DIR}/neo4j_viz && docker compose up -d"
+else
+    warn "Docker not found — Neo4j is required for the knowledge-graph dashboards."
+    warn "Install Docker (https://docs.docker.com/engine/install/), then:"
+    warn "  cd ${SCRIPT_DIR}/neo4j_viz && docker compose up -d"
 fi
 
 # ── 5. GPU check ───────────────────────────────────────────────────────────
@@ -110,8 +137,7 @@ fi
 
 # ── 8. Rust + wizard build ─────────────────────────────────────────────────
 log "Checking Rust toolchain …"
-SCRIPT_DIR_RUST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WIZARD_DIR="${SCRIPT_DIR_RUST}/wizard"
+WIZARD_DIR="${SCRIPT_DIR}/wizard"
 
 if ! command -v cargo &>/dev/null; then
     warn "cargo not found — Rust is required to build the paper-wizard TUI"
@@ -146,12 +172,10 @@ fi
 
 # ── 9. Smoke test ──────────────────────────────────────────────────────────
 log "Smoke-testing paper_processor.py …"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROCESSOR="${SCRIPT_DIR}/paper_processor.py"
 
 if [[ ! -f "$PROCESSOR" ]]; then
     warn "paper_processor.py not found at ${PROCESSOR}"
-    warn "Place both files in the same directory and re-run."
 else
     python3 "$PROCESSOR" --help > /dev/null && ok "Script loads correctly"
 fi
@@ -161,6 +185,7 @@ echo ""
 echo -e "${BOLD}${GREEN}Setup complete!${RESET}"
 echo ""
 echo -e "${BOLD}Quick start:${RESET}"
+echo "  source .venv/bin/activate"
 echo "  python3 paper_processor.py --list"
 echo "  python3 paper_processor.py"
 echo "  python3 paper_processor.py --paper 'attention_is_all_you_need.pdf'"

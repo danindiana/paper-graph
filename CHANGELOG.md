@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **One-line Linux install**: new root-level `install.sh` (the `curl -fsSL .../install.sh | bash` entry point) — clones the repo if not already checked out, then hands off to `setup_paper_processor.sh`.
+
+### Fixed
+- **`setup_paper_processor.sh` gaps**: it installed Python dependencies via `pip install --break-system-packages pymupdf requests` directly against the system interpreter — a hardcoded, incomplete list that silently omitted `neo4j`, even though the pipeline's Neo4j sync depends on it. Now creates/uses a `.venv` and installs from `requirements.txt`, matching how the project actually runs. Also added: install Ollama automatically if missing (previously only checked reachability), and a Neo4j startup hint pointing at the repo's own `neo4j_viz/docker-compose.yml` (previously no Neo4j guidance at all in this script).
+- **CI lint reproducibility**: `.github/workflows/lint.yml`'s `pip install ruff` was unpinned, so it silently tracked whatever was newest at CI-run time — ruff 0.17.6's much larger default rule set found 462 issues in this codebase that ruff 0.15.14 (used for an earlier local check) did not. Pinned to `ruff==0.17.6` and added `pyproject.toml` so the rule set stops drifting between runs. Fixed all 462: auto-fixes (typing modernization, import sorting, stale noqa), `subprocess.run(..., check=False)` made explicit everywhere (preserving current behavior — every call site already either inspects `.returncode` itself or is a best-effort fire-and-forget in its own except block), `chmod +x` on 9 shebang'd-but-not-executable modules, a few small dead-code/annotation cleanups, and a documented project-level ignore for `BLE001`/`S110` (catch-broad-and-log-or-continue is this pipeline's deliberate, verified-consistent resilience pattern for an hours-long unattended run over untrusted PDFs and flaky local services — narrowing ~126 call sites to specific exception types would risk reintroducing the hard-crash-on-edge-case failure mode the pattern exists to prevent). Also ran `ruff format` repo-wide (pure whitespace/line-wrap, no logic changes).
+
+---
+
 ## [0.7.0] — 2026-11-29
 
 ### Changed
