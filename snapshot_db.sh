@@ -24,7 +24,7 @@ mkdir -p "$BACKUP_DIR"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 DUMP_FILE="neo4j_snapshot_$TIMESTAMP.dump"
 
-echo -e "\n${BOLD}🦞  Lobster Graph — Native Database Snapshot${RESET}\n"
+echo -e "\n${BOLD}PaperGraph — Native Database Snapshot${RESET}\n"
 
 # Check if the container exists
 if ! docker ps -a --format '{{.Names}}' | grep -Eq "^${CONTAINER_NAME}\$"; then

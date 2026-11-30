@@ -9,7 +9,7 @@
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 1194.24)">
 <title>dataflow</title>
 <polygon fill="black" stroke="transparent" points="-36,36 -36,-1194.24 814,-1194.24 814,36 -36,36"/>
-<text text-anchor="middle" x="389" y="-1139.84" font-family="Courier New" font-size="18.00" fill="#00ff41">Lobster Graph — End&#45;to&#45;End Data Flow</text>
+<text text-anchor="middle" x="389" y="-1139.84" font-family="Courier New" font-size="18.00" fill="#00ff41">PaperGraph — End&#45;to&#45;End Data Flow</text>
 <g id="clust1" class="cluster">
 <title>cluster_extract</title>
 <polygon fill="black" stroke="#00ffff" stroke-dasharray="5,2" points="354,-814.24 354,-1065.24 592,-1065.24 592,-814.24 354,-814.24"/>

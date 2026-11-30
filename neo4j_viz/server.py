@@ -146,17 +146,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     nodes_df = nodes_df.astype(str)
                     edges_df = edges_df.astype(str)
                     
-                    nodes_df.to_parquet(f"lobster_nodes_{ts}.parquet")
-                    edges_df.to_parquet(f"lobster_edges_{ts}.parquet")
-                    nodes_df.to_json(f"lobster_nodes_{ts}.jsonl", orient="records", lines=True)
-                    edges_df.to_json(f"lobster_edges_{ts}.jsonl", orient="records", lines=True)
+                    nodes_df.to_parquet(f"papergraph_nodes_{ts}.parquet")
+                    edges_df.to_parquet(f"papergraph_edges_{ts}.parquet")
+                    nodes_df.to_json(f"papergraph_nodes_{ts}.jsonl", orient="records", lines=True)
+                    edges_df.to_json(f"papergraph_edges_{ts}.jsonl", orient="records", lines=True)
                     
-                    zip_path = f"lobster_snapshot_{ts}.zip"
+                    zip_path = f"papergraph_snapshot_{ts}.zip"
                     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                        zipf.write(f"lobster_nodes_{ts}.parquet")
-                        zipf.write(f"lobster_edges_{ts}.parquet")
-                        zipf.write(f"lobster_nodes_{ts}.jsonl")
-                        zipf.write(f"lobster_edges_{ts}.jsonl")
+                        zipf.write(f"papergraph_nodes_{ts}.parquet")
+                        zipf.write(f"papergraph_edges_{ts}.parquet")
+                        zipf.write(f"papergraph_nodes_{ts}.jsonl")
+                        zipf.write(f"papergraph_edges_{ts}.jsonl")
                         
                     self.send_response(200)
                     self.send_header('Content-type', 'application/json')
@@ -192,7 +192,7 @@ def run():
     server_address = ('0.0.0.0', PORT)
     httpd = ThreadingHTTPServer(server_address, DashboardHandler)
     
-    print(f"\n🦞 LOBSTER DASHBOARD SERVER")
+    print(f"\nPAPERGRAPH DASHBOARD SERVER")
     print(f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print(f"🟢 Local: http://localhost:{PORT}")
     print(f"🟢 LAN:   http://{lan_ip}:{PORT}")

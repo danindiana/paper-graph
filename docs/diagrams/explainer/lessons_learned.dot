@@ -1,6 +1,6 @@
 digraph lessons {
   graph [bgcolor="black" rankdir=LR fontname="Courier New"
-         label="Lobster Graph — Lessons Learned (Pitfall → Root Cause → Rule)"
+         label="PaperGraph — Lessons Learned (Pitfall → Root Cause → Rule)"
          labelloc=t fontcolor="#00FF41" fontsize=17 pad=0.5 ranksep=1.1 nodesep=0.3];
   node  [style=filled fillcolor="#0a0a0a" fontname="Courier New" fontsize=10 penwidth=2.0 shape=box];
   edge  [fontname="Courier New" fontsize=9 penwidth=1.8 color="#FF00FF"];

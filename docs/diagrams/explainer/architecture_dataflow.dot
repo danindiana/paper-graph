@@ -1,6 +1,6 @@
 digraph dataflow {
   graph [bgcolor="black" rankdir=TB fontname="Courier New"
-         label="Lobster Graph — End-to-End Data Flow"
+         label="PaperGraph — End-to-End Data Flow"
          labelloc=t fontcolor="#00FF41" fontsize=18 pad=0.5 nodesep=0.4 ranksep=0.55];
   node  [style=filled fillcolor="#0a0a0a" fontname="Courier New" fontsize=11 penwidth=2.0];
   edge  [fontname="Courier New" fontsize=9 penwidth=2.0 color="#FF00FF" fontcolor="#DA70FF"];

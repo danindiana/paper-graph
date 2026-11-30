@@ -1,4 +1,4 @@
-# Lobster Graph — A Plain-Language Overview
+# PaperGraph — A Plain-Language Overview
 
 *For researchers and technical readers deciding whether this tool is worth setting up. No prior knowledge of the project assumed. If you want ports, model tiers, and VRAM math, the [README](../README.md) has all of that — this document is about **what you get** and **why you might want it**.*
 
@@ -6,7 +6,7 @@
 
 ## The one-paragraph version
 
-You have a folder full of AI/ML research papers as PDFs — the pile that grows faster than you can read it. Lobster Graph reads each paper with a local large language model (the same kind of AI behind chat assistants, but running entirely on your own machine) and turns it into a structured **study dossier**: a thorough summary, a formal-logic restatement of the core ideas, runnable C++ implementations of the key algorithms, a set of diagrams, and a critical analysis. It then stitches every paper into a **knowledge graph** so you can see how concepts, theorems, and methods connect *across* your whole library — not just within one paper at a time. Nothing leaves your computer.
+You have a folder full of AI/ML research papers as PDFs — the pile that grows faster than you can read it. PaperGraph reads each paper with a local large language model (the same kind of AI behind chat assistants, but running entirely on your own machine) and turns it into a structured **study dossier**: a thorough summary, a formal-logic restatement of the core ideas, runnable C++ implementations of the key algorithms, a set of diagrams, and a critical analysis. It then stitches every paper into a **knowledge graph** so you can see how concepts, theorems, and methods connect *across* your whole library — not just within one paper at a time. Nothing leaves your computer.
 
 ---
 
@@ -18,7 +18,7 @@ Reading a research paper well is slow, and reading a hundred of them is a part-t
 - **Cloud AI summarizers** are convenient but mean uploading unpublished work, paywalled PDFs, or sensitive material to someone else's servers — often a non-starter for institutional or pre-publication work.
 - **Reference managers** (Zotero, Mendeley, and friends) organize *metadata* — authors, years, tags — but they don't read the papers. They can't tell you that the loss function in paper A is a special case of the objective in paper C.
 
-Lobster Graph sits in the gap: it does the *deep-reading* work, locally, and then makes the results **connectable**.
+PaperGraph sits in the gap: it does the *deep-reading* work, locally, and then makes the results **connectable**.
 
 Think of it less as a summarizer and more as a **tireless research assistant** who reads every paper the same way, takes the same six kinds of notes every time, and — crucially — keeps a giant wall-chart of red string connecting every idea to every related idea across the whole corpus.
 
@@ -43,7 +43,7 @@ Two honest caveats about these artifacts. First, they're **LLM-generated**, so t
 
 ## The part that's genuinely different: the graph
 
-Most paper-summarizing tools treat each paper as an island. Lobster Graph's distinguishing move is to load every dossier into a **Neo4j graph database**, where papers and their contents become nodes connected by typed relationships:
+Most paper-summarizing tools treat each paper as an island. PaperGraph's distinguishing move is to load every dossier into a **Neo4j graph database**, where papers and their contents become nodes connected by typed relationships:
 
 - A **Paper** `DEFINES` **Concepts**, `PROPOSES` **Theorems**, `FORMALISES` **Algorithms**, `PROVIDES_CODE` (**CodeSnippets**), and `HAS_DIAGRAM`s.
 - Across papers, a paper that uses a concept defined elsewhere gets a `MENTIONS` link to it; concepts whose definitions reference each other get `REFERS_TO` links; algorithms and code that match a concept's name get `IMPLEMENTS` links.
@@ -64,7 +64,7 @@ A browser-based dashboard ships with the project for exploring this visually —
 
 ## What it assumes about your setup
 
-This is the most important section for an evaluator, because it's where the project is opinionated. Lobster Graph is **not** a cloud service you sign up for or a lightweight script that runs on a laptop. It assumes:
+This is the most important section for an evaluator, because it's where the project is opinionated. PaperGraph is **not** a cloud service you sign up for or a lightweight script that runs on a laptop. It assumes:
 
 - **Linux** (Ubuntu 22.04+ is the tested target).
 - **A capable NVIDIA GPU — ideally two.** The whole headline "Zero-Swap Concurrency" feature exists to keep two large AI models loaded on two separate GPUs at once, so the pipeline never pauses to swap models in and out. The reference setup is a 16 GB + 10 GB dual-GPU rig. You can run it on a single smaller GPU using the lighter model tiers, but you'll feel the model-swap delays the dual-GPU mode is designed to eliminate.
