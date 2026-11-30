@@ -9,6 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **One-line Linux install**: new root-level `install.sh` (the `curl -fsSL .../install.sh | bash` entry point) — clones the repo if not already checked out, then hands off to `setup_paper_processor.sh`.
+- **`paper-wizard` screenshots**: the Rust TUI's 5 tabs (Overview, Scan, Config, Run, Help) now have fresh screenshots and a dedicated README section — previously `wizard-*.png` existed in `docs/screenshots/` but were orphaned (never referenced anywhere) and dated from May 2026, well before this repo's rename/rebrand. Captured via `tmux capture-pane -e` → `aha` (ANSI→HTML) → headless Chrome screenshot, since the box-drawing-heavy frame didn't survive a couple of ANSI-aware terminal-to-image tools tried first.
 
 ### Fixed
 - **`setup_paper_processor.sh` gaps**: it installed Python dependencies via `pip install --break-system-packages pymupdf requests` directly against the system interpreter — a hardcoded, incomplete list that silently omitted `neo4j`, even though the pipeline's Neo4j sync depends on it. Now creates/uses a `.venv` and installs from `requirements.txt`, matching how the project actually runs. Also added: install Ollama automatically if missing (previously only checked reachability), and a Neo4j startup hint pointing at the repo's own `neo4j_viz/docker-compose.yml` (previously no Neo4j guidance at all in this script).

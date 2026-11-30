@@ -146,7 +146,20 @@ To configure your run options, pick papers, choose models, and run:
 
 ![Quickstart Flowchart](docs/diagrams/explainer/howto_quickstart.svg)
 
-### 5. Running the Telemetry Monitor
+### 5. `paper-wizard` — the Rust TUI
+Built automatically by `install.sh`/`setup_paper_processor.sh` (or manually: `cargo build --release --manifest-path wizard/Cargo.toml`), `paper-wizard` is a five-tab Ratatui dashboard over the same pipeline — live GPU/Ollama/Neo4j environment probes, a recursive corpus scan with a progress bar, a form-driven config editor, and a scrolling live log for the run itself:
+
+| Overview | Scan |
+|---|---|
+| ![paper-wizard Overview tab](docs/screenshots/wizard-overview.png) | ![paper-wizard Scan tab](docs/screenshots/wizard-scan.png) |
+
+| Config | Run |
+|---|---|
+| ![paper-wizard Config tab](docs/screenshots/wizard-config.png) | ![paper-wizard Run tab](docs/screenshots/wizard-run.png) |
+
+![paper-wizard Help tab](docs/screenshots/wizard-help.png)
+
+### 6. Running the Telemetry Monitor
 To check GPU core load, temperature, power, and Ollama VRAM allocations in real-time:
 ```bash
 python3 docs/sessions/2026-06-04T14-03-40_gpu_telemetry/telemetry_monitor.py
