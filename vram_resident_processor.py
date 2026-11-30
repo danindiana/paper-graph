@@ -36,7 +36,6 @@ import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
-from typing import List, Optional, Tuple
 
 # ── Third-party imports ────────────────────────────────────────────────────
 try:
@@ -50,15 +49,13 @@ except ImportError:
     sys.exit("❌  requests not installed.\n    Fix: pip install requests --break-system-packages")
 
 # Local-first OCR fallback for scanned / image-only PDFs (optional at runtime).
+import paper_store
 from ocr_fallback import (
     DEFAULT_DPI,
     DEFAULT_LANG,
     DEFAULT_MIN_CHARS,
     extract_pages_with_ocr,
 )
-
-import paper_store
-
 
 # ══════════════════════════════════════════════════════════════════════════════
 # GRACEFUL SHUTDOWN
@@ -109,7 +106,7 @@ MODEL_TIERS = {
 }
 
 # Page-count → primary model mapping
-TIER_BY_PAGES: List[Tuple[int, str]] = [
+TIER_BY_PAGES: list[tuple[int, str]] = [
     (8,   "fast"),          # tiny paper / abstract
     (18,  "single"),        # short paper
     (35,  "xl_quality"),    # standard conference paper
@@ -124,7 +121,7 @@ CODE_OLLAMA_URL = os.environ.get("CODE_OLLAMA_URL", "http://localhost:11435")
 
 # Curated list of known-good models for the interactive selector (-s flag).
 # Ordered for zero-swap dual-GPU concurrency preference first.
-KNOWN_GOOD_MODELS: List[tuple] = [
+KNOWN_GOOD_MODELS: list[tuple] = [
     ("deepseek-r1:14b-qwen-distill-q8_0", "~15 GB", "xl_reason — Q8 concurrent alternative", False),
     ("deepseek-r1:14b",                    "~9 GB",  "single — reliable 9 GB default",   True),
     ("nemotron-terminal-14b:latest",       "~9 GB",  "single — reliable, 9 GB",         False),
@@ -142,7 +139,7 @@ KNOWN_GOOD_MODELS: List[tuple] = [
 ]
 
 # Curated code-specialist models for the C++ section selector (-c flag).
-KNOWN_GOOD_CODE_MODELS: List[tuple] = [
+KNOWN_GOOD_CODE_MODELS: list[tuple] = [
     ("qwen2.5-coder:14b",           "~9 GB",  "xl_code — Q6/Q8 concurrent default",   True),
     ("deepseek-coder-v2:16b",       "~9 GB",  "single — fast alternative",            False),
     ("qwen2.5-coder:14b-base-q6_K", "~12 GB", "single — Q6 fidelity",                False),
@@ -157,7 +154,7 @@ KNOWN_GOOD_CODE_MODELS: List[tuple] = [
 # OLLAMA GPU PROVISIONER  (--override mode)
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _ollama_get_loaded(url: str) -> List[str]:
+def _ollama_get_loaded(url: str) -> list[str]:
     """Return names of models currently resident in VRAM via /api/ps."""
     try:
         r = requests.get(f"{url}/api/ps", timeout=5)
@@ -196,7 +193,7 @@ def _ollama_restart_service(url: str) -> bool:
     try:
         r = subprocess.run(
             ["sudo", "systemctl", "restart", "ollama"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=30, check=False,
         )
         if r.returncode != 0:
             print(f"  ⚠️   systemctl restart failed: {r.stderr.strip()}")
@@ -417,8 +414,8 @@ class Backend:
     def call(
         self,
         prompt: str,
-        model: Optional[str] = None,
-        ctx_tokens: Optional[int] = None,
+        model: str | None = None,
+        ctx_tokens: int | None = None,
     ) -> str:
         m = model or self.default_model
         if ctx_tokens is None:
@@ -555,13 +552,13 @@ class Backend:
 # ══════════════════════════════════════════════════════════════════════════════
 # PDF  UTILITIES
 # ══════════════════════════════════════════════════════════════════════════════
-def extract_pages(pdf_path: Path) -> List[str]:
+def extract_pages(pdf_path: Path) -> list[str]:
     """Return list of non-empty page texts (back-compat: no OCR, native only)."""
     pages, _ = extract_pages_with_ocr(pdf_path, mode="never")
     return pages
 
 
-def select_model(page_count: int, user_override: Optional[str]) -> str:
+def select_model(page_count: int, user_override: str | None) -> str:
     if user_override:
         return user_override
     for threshold, tier_key in TIER_BY_PAGES:
@@ -570,7 +567,7 @@ def select_model(page_count: int, user_override: Optional[str]) -> str:
     return MODEL_TIERS["xl_quality"]
 
 
-def prompt_model_selection(models: List[tuple] = None) -> str:
+def prompt_model_selection(models: list[tuple] | None = None) -> str:
     """Numbered menu of known-good models. Returns the chosen model string."""
     if models is None:
         models = KNOWN_GOOD_MODELS
@@ -597,7 +594,7 @@ def prompt_model_selection(models: List[tuple] = None) -> str:
         print(f"  Please enter 1–{len(models)}")
 
 
-def build_chunks(pages: List[str], window: int = 12, overlap: int = 2) -> List[str]:
+def build_chunks(pages: list[str], window: int = 12, overlap: int = 2) -> list[str]:
     """Sliding-window chunking with overlap to preserve cross-page context."""
     if len(pages) <= window:
         return ["\n\n".join(pages)]
@@ -612,7 +609,7 @@ def build_chunks(pages: List[str], window: int = 12, overlap: int = 2) -> List[s
 
 
 def map_reduce_chunks(
-    chunks: List[str],
+    chunks: list[str],
     backend: Backend,
     model: str,
 ) -> str:
@@ -621,7 +618,7 @@ def map_reduce_chunks(
         return chunks[0]
 
     print(f"      ↳ Map-reduce: {len(chunks)} chunks …")
-    partial: List[str] = []
+    partial: list[str] = []
     for idx, chunk in enumerate(chunks, 1):
         if _shutdown.is_set():
             raise _ShutdownRequested()
@@ -651,8 +648,8 @@ _FENCE_RE = re.compile(
 )
 
 
-def parse_diagrams(raw: str) -> List[Tuple[str, str]]:
-    results: List[Tuple[str, str]] = []
+def parse_diagrams(raw: str) -> list[tuple[str, str]]:
+    results: list[tuple[str, str]] = []
 
     for m in _DELIM_RE.finditer(raw):
         title = m.group(1).strip()
@@ -684,7 +681,7 @@ def ensure_neon_black(dot_src: str) -> str:
     return dot_src
 
 
-def render_dot(dot_src: str) -> Optional[str]:
+def render_dot(dot_src: str) -> str | None:
     """Render DOT source to SVG text (in-memory — no filesystem output)."""
     try:
         r = subprocess.run(
@@ -693,6 +690,7 @@ def render_dot(dot_src: str) -> Optional[str]:
             text=True,
             capture_output=True,
             timeout=30,
+            check=False,
         )
         return r.stdout if r.returncode == 0 else None
     except FileNotFoundError:
@@ -713,9 +711,9 @@ class PaperProcessor:
         primary_backend: Backend,
         code_backend: Backend,
         db_path: Path,
-        forced_model: Optional[str] = None,
-        forced_code_model: Optional[str] = None,
-        reprocess: Optional[str] = None,
+        forced_model: str | None = None,
+        forced_code_model: str | None = None,
+        reprocess: str | None = None,
         verbose: bool = False,
         ocr_mode: str = "auto",
         ocr_min_chars: int = DEFAULT_MIN_CHARS,
@@ -804,7 +802,7 @@ class PaperProcessor:
 
             by_hash = paper_store.load_paper(conn, paper_hash)
             if by_hash is not None:
-                completed: List[str] = list(by_hash.sections_completed)
+                completed: list[str] = list(by_hash.sections_completed)
             else:
                 completed = list(record.sections_completed) if record else []
 
@@ -913,7 +911,7 @@ class PaperProcessor:
                         f"          Tip: re-run with --reprocess diagrams after inspecting output."
                     )
                 else:
-                    diagram_rows: List[Tuple[str, str, Optional[str]]] = []
+                    diagram_rows: list[tuple[str, str, str | None]] = []
                     for idx, (title, dot_src) in enumerate(diagrams, 1):
                         dot_src     = ensure_neon_black(dot_src)
                         svg_content = render_dot(dot_src)
@@ -990,7 +988,7 @@ def health_check_ollama(url: str = PRIMARY_OLLAMA_URL, label: str = "Primary"):
         return False
 
 
-def check_required_models(models: List[str], url: str = PRIMARY_OLLAMA_URL) -> None:
+def check_required_models(models: list[str], url: str = PRIMARY_OLLAMA_URL) -> None:
     """Exit with pull instructions if any model is absent from Ollama's local library.
 
     Prevents auto-download hangs: missing models trigger a silent pull on first
@@ -1016,7 +1014,7 @@ def health_check_openclaw():
     try:
         r = subprocess.run(
             ["openclaw", "health"],
-            capture_output=True, text=True, timeout=10
+            capture_output=True, text=True, timeout=10, check=False
         )
         if r.returncode == 0:
             print("  🟢  OpenClaw gateway healthy")
@@ -1028,7 +1026,7 @@ def health_check_openclaw():
         return False
 
 
-def _sync_to_neo4j(db_path: Optional[str] = None):
+def _sync_to_neo4j(db_path: str | None = None):
     """Checks if Neo4j is listening on Port 7687 and runs the importer script to auto-sync."""
     if not _sync_lock.acquire(blocking=False):
         return
@@ -1045,7 +1043,8 @@ def _sync_to_neo4j(db_path: Optional[str] = None):
                 subprocess.run(
                     cmd,
                     stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL
+                    stderr=subprocess.DEVNULL,
+                    check=False,
                 )
                 print("  ✅ Neo4j database sync complete!")
     except Exception:
@@ -1054,7 +1053,7 @@ def _sync_to_neo4j(db_path: Optional[str] = None):
         _sync_lock.release()
 
 
-def _periodic_sync_worker(db_path: Optional[str] = None, interval: int = 300):
+def _periodic_sync_worker(db_path: str | None = None, interval: int = 300):
     """Background thread worker to periodically trigger database synchronization."""
     # Sleep 15 seconds initially to let the first paper get some processing headstart
     for _ in range(15):
@@ -1322,7 +1321,7 @@ def main():
     sync_thread.start()
 
     # ── Process ────────────────────────────────────────────────────────────
-    errors: List[str] = []
+    errors: list[str] = []
 
     if args.workers > 1:
         print(f"  ⚡ Parallel mode: {args.workers} workers")

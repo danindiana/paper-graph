@@ -15,9 +15,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install ruff
-      - run: ruff check . --exclude "fork_*"
-      - run: ruff format --check . --exclude "fork_*"
+      # Pinned: an unpinned `pip install ruff` previously grabbed whatever was
+      # newest at CI-run time, so the rule set (and pass/fail result) silently
+      # drifted between runs with no corresponding code change. See
+      # pyproject.toml's [tool.ruff] for the matching repo-level config.
+      - run: pip install ruff==0.17.6
+      - run: ruff check .
+      - run: ruff format --check .
 
   pytest:
     name: Pytest

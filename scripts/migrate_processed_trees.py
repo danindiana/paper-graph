@@ -28,7 +28,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import paper_store
@@ -37,7 +36,7 @@ HOME = Path.home()
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # (path, source_corpus label, has_real_metadata)
-REAL_TREES: List[Tuple[Path, str, bool]] = [
+REAL_TREES: list[tuple[Path, str, bool]] = [
     (HOME / "Documents/AI-ML_Papers/_processed", "AI-ML_Papers", True),
     (HOME / "Documents/AI-ML_Papers/transformers/_processed", "AI-ML_Papers/transformers", True),
     (HOME / "Documents/AI-ML_Papers/nanobots/_processed", "AI-ML_Papers/nanobots", True),
@@ -51,7 +50,7 @@ REAL_TREES: List[Tuple[Path, str, bool]] = [
 # tolaria-aiml-vault has no metadata.json/paper_hash of its own (markdown-only
 # vault export) — reconciled against REAL_TREES by folder slug, never
 # migrated as an independent source of paper_hash identity.
-VAULT_TREES: List[Tuple[Path, str]] = [
+VAULT_TREES: list[tuple[Path, str]] = [
     (HOME / "tolaria-aiml-vault/_processed", "tolaria-aiml-vault"),
     (HOME / "tolaria-aiml-vault/transformers/_processed", "tolaria-aiml-vault/transformers"),
     (HOME / "tolaria-aiml-vault/nanobots/_processed", "tolaria-aiml-vault/nanobots"),
@@ -90,9 +89,9 @@ def backup_trees() -> Path:
 
 
 def migrate_real_tree(
-    conn, tree_path: Path, source_corpus: str, conflicts: List[str]
-) -> Dict[str, str]:
-    slug_to_hash: Dict[str, str] = {}
+    conn, tree_path: Path, source_corpus: str, conflicts: list[str]
+) -> dict[str, str]:
+    slug_to_hash: dict[str, str] = {}
     if not tree_path.exists():
         return slug_to_hash
 
@@ -158,7 +157,7 @@ def migrate_real_tree(
 
         diagrams_dir = paper_dir / "diagrams"
         if diagrams_dir.exists():
-            rows: List[Tuple[str, str, Optional[str]]] = []
+            rows: list[tuple[str, str, str | None]] = []
             for dot_file in sorted(diagrams_dir.glob("*.dot")):
                 title = dot_file.stem[3:].replace("_", " ").title()
                 dot_src = dot_file.read_text(encoding="utf-8")
@@ -182,8 +181,8 @@ def migrate_real_tree(
 
 
 def reconcile_vault_tree(
-    tree_path: Path, source_corpus: str, slug_to_hash: Dict[str, str]
-) -> Tuple[int, List[str]]:
+    tree_path: Path, source_corpus: str, slug_to_hash: dict[str, str]
+) -> tuple[int, list[str]]:
     """tolaria-aiml-vault has no metadata.json of its own — every leaf folder
     is checked against the hash map built from the real trees. A slug match
     means the content is already migrated (with full metadata+diagrams, which
@@ -191,7 +190,7 @@ def reconcile_vault_tree(
     and can't be given a paper_hash identity, so it's flagged, not migrated.
     """
     matched = 0
-    orphans: List[str] = []
+    orphans: list[str] = []
     if not tree_path.exists():
         return matched, orphans
 
@@ -214,9 +213,9 @@ def main():
     backup_trees()
 
     print("\n📥 Migrating real (metadata.json-bearing) trees...")
-    all_slug_to_hash: Dict[str, str] = {}
-    conflicts: List[str] = []
-    per_tree_counts: Dict[str, int] = {}
+    all_slug_to_hash: dict[str, str] = {}
+    conflicts: list[str] = []
+    per_tree_counts: dict[str, int] = {}
     for tree_path, source_corpus, _ in REAL_TREES:
         slug_map = migrate_real_tree(conn, tree_path, source_corpus, conflicts)
         all_slug_to_hash.update(slug_map)
@@ -232,7 +231,7 @@ def main():
 
     print("\n🔎 Reconciling tolaria-aiml-vault (markdown-only, no metadata.json)...")
     total_matched = 0
-    all_orphans: List[str] = []
+    all_orphans: list[str] = []
     for tree_path, source_corpus in VAULT_TREES:
         matched, orphans = reconcile_vault_tree(tree_path, source_corpus, all_slug_to_hash)
         total_matched += matched

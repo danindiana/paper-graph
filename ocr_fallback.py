@@ -29,12 +29,11 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
 
 import pymupdf as fitz  # `import fitz` alias is deprecated as of pymupdf 1.28
-
 
 # ── Tunable defaults (overridable via CLI / kwargs) ─────────────────────────
 DEFAULT_MIN_CHARS = 100   # a page with fewer stripped chars is "probably scanned"
@@ -63,7 +62,7 @@ class OcrStats:
     skipped_blank: int  = 0   # pages still empty even after OCR (or OCR off)
     ocr_capped:    int  = 0   # pages that wanted OCR but hit the per-doc budget
     ocr_used:      bool = False
-    notes:         List[str] = field(default_factory=list)
+    notes:         list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         if not self.ocr_used and self.ocr_pages == 0 and self.cached_pages == 0:
@@ -81,7 +80,7 @@ class OcrStats:
 
 
 # ── Availability detection ──────────────────────────────────────────────────
-def _find_tessdata() -> Optional[str]:
+def _find_tessdata() -> str | None:
     """Return a tessdata directory, honouring TESSDATA_PREFIX first."""
     env = os.environ.get("TESSDATA_PREFIX")
     if env and os.path.isdir(env):
@@ -92,7 +91,7 @@ def _find_tessdata() -> Optional[str]:
     return None
 
 
-def ocr_available(lang: str = DEFAULT_LANG) -> Tuple[bool, str]:
+def ocr_available(lang: str = DEFAULT_LANG) -> tuple[bool, str]:
     """
     Check whether local OCR can run. Returns (ok, detail).
     Side effect: when OK, exports TESSDATA_PREFIX so fitz/Tesseract find the
@@ -124,7 +123,7 @@ def page_needs_ocr(text: str, min_chars: int = DEFAULT_MIN_CHARS) -> bool:
     return len(text.strip()) < min_chars
 
 
-def ocr_page(page: "fitz.Page", dpi: int = DEFAULT_DPI, lang: str = DEFAULT_LANG) -> str:
+def ocr_page(page: fitz.Page, dpi: int = DEFAULT_DPI, lang: str = DEFAULT_LANG) -> str:
     """
     OCR a single PyMuPDF page via its built-in Tesseract text page.
     `full=True` forces OCR of the whole page (correct for image-only scans).
@@ -146,12 +145,12 @@ def extract_pages_with_ocr(
     min_chars: int = DEFAULT_MIN_CHARS,
     dpi: int = DEFAULT_DPI,
     lang: str = DEFAULT_LANG,
-    max_ocr_pages: Optional[int] = None,
-    paper_hash: Optional[str] = None,
-    cache_reader: Optional[Callable[[int], Optional[str]]] = None,
-    cache_writer: Optional[Callable[[int, str], None]] = None,
+    max_ocr_pages: int | None = None,
+    paper_hash: str | None = None,
+    cache_reader: Callable[[int], str | None] | None = None,
+    cache_writer: Callable[[int, str], None] | None = None,
     log=print,
-) -> Tuple[List[str], OcrStats]:
+) -> tuple[list[str], OcrStats]:
     """
     Drop-in replacement for the old `extract_pages`, with OCR fallback.
 
@@ -180,7 +179,7 @@ def extract_pages_with_ocr(
             stats.notes.append(f"OCR unavailable — {detail}")
             log(f"      ⚠️  OCR fallback disabled: {detail}")
 
-    out: List[str] = []
+    out: list[str] = []
     for idx, page in enumerate(doc):
         native = page.get_text("text").strip()
         want_ocr = ocr_ok and (mode == "always" or page_needs_ocr(native, min_chars))

@@ -14,9 +14,9 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Tuple
 
 DEFAULT_DB_PATH = Path("/mnt/nvme_staging/paper_processor_data/papers.db")
 DB_PATH_ENV_VAR = "PAPER_PROCESSOR_DB"
@@ -92,18 +92,18 @@ class PaperRecord:
     paper_hash: str
     paper_name: str
     pdf_path: str
-    page_count: Optional[int]
-    chunk_strategy: Optional[str]
-    model_used: Optional[str]
-    code_model: Optional[str]
-    processed_at: Optional[str]
-    sections_completed: List[str]
-    summary_md: Optional[str]
-    symbolic_logic_md: Optional[str]
-    cpp_examples_md: Optional[str]
-    extras_md: Optional[str]
-    diagrams_raw_output: Optional[str]
-    source_corpus: Optional[str]
+    page_count: int | None
+    chunk_strategy: str | None
+    model_used: str | None
+    code_model: str | None
+    processed_at: str | None
+    sections_completed: list[str]
+    summary_md: str | None
+    symbolic_logic_md: str | None
+    cpp_examples_md: str | None
+    extras_md: str | None
+    diagrams_raw_output: str | None
+    source_corpus: str | None
     created_at: str
     updated_at: str
 
@@ -114,18 +114,18 @@ class DiagramRecord:
     idx: int
     title: str
     dot_src: str
-    svg_content: Optional[str]
+    svg_content: str | None
 
 
 @dataclass(frozen=True)
 class ClaimResult:
     claimed: bool
-    age_seconds: Optional[float] = None
+    age_seconds: float | None = None
     reclaimed: bool = False
 
 
 # ── connection / lifecycle ──────────────────────────────────────────────────
-def resolve_db_path(cli_value: Optional[str] = None) -> Path:
+def resolve_db_path(cli_value: str | None = None) -> Path:
     if cli_value:
         return Path(os.path.expandvars(cli_value)).expanduser()
     env = os.environ.get(DB_PATH_ENV_VAR)
@@ -184,7 +184,7 @@ def _row_to_paper_record(row: sqlite3.Row) -> PaperRecord:
 def try_claim(
     conn: sqlite3.Connection,
     pdf_path: str,
-    claimed_by: Optional[str] = None,
+    claimed_by: str | None = None,
     stale_after: float = STALE_LOCK_SECONDS,
 ) -> ClaimResult:
     # Keyed by pdf_path, not paper_hash: the hash isn't known yet at claim
@@ -230,14 +230,14 @@ def release_claim(conn: sqlite3.Connection, pdf_path: str) -> None:
 
 
 # ── read ─────────────────────────────────────────────────────────────────────
-def load_paper(conn: sqlite3.Connection, paper_hash: str) -> Optional[PaperRecord]:
+def load_paper(conn: sqlite3.Connection, paper_hash: str) -> PaperRecord | None:
     row = conn.execute(
         "SELECT * FROM papers WHERE paper_hash = ?", (paper_hash,)
     ).fetchone()
     return _row_to_paper_record(row) if row else None
 
 
-def load_paper_by_pdf_path(conn: sqlite3.Connection, pdf_path: str) -> Optional[PaperRecord]:
+def load_paper_by_pdf_path(conn: sqlite3.Connection, pdf_path: str) -> PaperRecord | None:
     row = conn.execute(
         "SELECT * FROM papers WHERE pdf_path = ? ORDER BY updated_at DESC LIMIT 1",
         (pdf_path,),
@@ -245,7 +245,7 @@ def load_paper_by_pdf_path(conn: sqlite3.Connection, pdf_path: str) -> Optional[
     return _row_to_paper_record(row) if row else None
 
 
-def should_run(record: Optional[PaperRecord], section: str, reprocess: Optional[str]) -> bool:
+def should_run(record: PaperRecord | None, section: str, reprocess: str | None) -> bool:
     if reprocess in (section, "all"):
         return True
     completed = record.sections_completed if record else []
@@ -262,8 +262,8 @@ def upsert_paper_meta(
     chunk_strategy: str,
     model_used: str,
     code_model: str,
-    source_corpus: Optional[str] = None,
-    processed_at: Optional[str] = None,
+    source_corpus: str | None = None,
+    processed_at: str | None = None,
 ) -> None:
     # processed_at defaults to "now" (the normal live-processing case — this
     # call happens right after the paper was actually processed). Migration
@@ -330,7 +330,7 @@ def write_section(conn: sqlite3.Connection, paper_hash: str, section: str, conte
 def replace_diagrams(
     conn: sqlite3.Connection,
     paper_hash: str,
-    diagrams: List[Tuple[str, str, Optional[str]]],
+    diagrams: list[tuple[str, str, str | None]],
 ) -> None:
     conn.execute("DELETE FROM diagrams WHERE paper_hash = ?", (paper_hash,))
     conn.executemany(
@@ -403,7 +403,7 @@ def clear_section(conn: sqlite3.Connection, paper_hash: str, section: str) -> No
 
 
 # ── OCR cache (replaces .ocr_cache/<hash>_p####.txt) ────────────────────────
-def get_cached_ocr_page(conn: sqlite3.Connection, paper_hash: str, page_idx: int) -> Optional[str]:
+def get_cached_ocr_page(conn: sqlite3.Connection, paper_hash: str, page_idx: int) -> str | None:
     row = conn.execute(
         "SELECT text FROM ocr_cache WHERE paper_hash = ? AND page_idx = ?",
         (paper_hash, page_idx),
@@ -422,7 +422,7 @@ def put_cached_ocr_page(conn: sqlite3.Connection, paper_hash: str, page_idx: int
 # ── consumer-facing bulk read ────────────────────────────────────────────────
 def iter_papers_for_sync(
     conn: sqlite3.Connection,
-    since_hash_map: Optional[Dict[str, str]] = None,
+    since_hash_map: dict[str, str] | None = None,
 ) -> Iterator[PaperRecord]:
     cur = conn.execute("SELECT * FROM papers ORDER BY paper_hash")
     for row in cur:
@@ -432,7 +432,7 @@ def iter_papers_for_sync(
         yield record
 
 
-def load_diagrams(conn: sqlite3.Connection, paper_hash: str) -> List[DiagramRecord]:
+def load_diagrams(conn: sqlite3.Connection, paper_hash: str) -> list[DiagramRecord]:
     rows = conn.execute(
         "SELECT * FROM diagrams WHERE paper_hash = ? ORDER BY idx", (paper_hash,)
     ).fetchall()
@@ -448,7 +448,7 @@ def load_diagrams(conn: sqlite3.Connection, paper_hash: str) -> List[DiagramReco
     ]
 
 
-def get_diagram_svg(conn: sqlite3.Connection, paper_hash: str, idx: int) -> Optional[Tuple[str, str]]:
+def get_diagram_svg(conn: sqlite3.Connection, paper_hash: str, idx: int) -> tuple[str, str] | None:
     row = conn.execute(
         "SELECT title, svg_content FROM diagrams WHERE paper_hash = ? AND idx = ?",
         (paper_hash, idx),

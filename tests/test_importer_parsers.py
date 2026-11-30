@@ -24,6 +24,7 @@ package installed (CI-friendly).
 import sys
 import types
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -35,7 +36,7 @@ sys.modules.setdefault("neo4j", _fake_neo4j)
 _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO / "neo4j_viz"))
 
-import neo4j_importer as imp  # noqa: E402
+import neo4j_importer as imp
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -204,14 +205,14 @@ class TestImporterLookupContract:
     empty. These tests pin the exact keys main() relies on, so any change to
     the prompt headers or the lookup keys is caught here."""
 
-    SUMMARY_KEYS = [
+    SUMMARY_KEYS: ClassVar[list[str]] = [
         "Motivation & Problem Statement",
         "Core Methodology",
         "Key Contributions",
         "Limitations & Failure Modes",
         "Significance",
     ]
-    LOGIC_KEYS = [
+    LOGIC_KEYS: ClassVar[list[str]] = [
         "1. Core Definitions & Notation",
         "2. Key Theorems & Propositions",
         "3. Algorithm Formalisation",

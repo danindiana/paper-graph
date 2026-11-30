@@ -1,0 +1,22 @@
+[tool.ruff]
+target-version = "py310"
+extend-exclude = ["fork_*"]
+
+[tool.ruff.lint]
+ignore = [
+    # BLE001 (blind-except) / S110 (try-except-pass): this pipeline runs
+    # unattended for hours over a large corpus of untrusted, often-malformed
+    # PDFs, hitting flaky local services (Ollama, Neo4j, docker, subprocess
+    # calls to dot/tesseract/openclaw) along the way. The deliberate, repo-wide
+    # convention — verified across every file these rules fire in — is to
+    # catch broadly and either (a) log the exception message and continue to
+    # the next paper/retry, or (b) silently fall through in a best-effort
+    # cleanup/retry/polling path where failure is the expected common case and
+    # is already visible via surrounding output (progress dots, a follow-up
+    # error response, etc). Narrowing 126 call sites to specific exception
+    # types would risk reintroducing exactly the hard-crash-on-edge-case
+    # failure mode this pattern exists to prevent, for no real gain in a
+    # single-operator local tool with no multi-tenant blast radius.
+    "BLE001",
+    "S110",
+]

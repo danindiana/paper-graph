@@ -5,8 +5,8 @@
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import os
-import sys
 import subprocess
+import sys
 import time
 
 # ANSI colors for TTY styling
@@ -62,7 +62,7 @@ def manage_visualization():
     # Check neo4j docker container status
     try:
         r = subprocess.run(["docker", "ps", "--filter", "name=paper-processor-neo4j", "--format", "{{.Status}}"],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, check=False)
         if r.stdout.strip():
             neo4j_status = f"{NEON_GREEN}ACTIVE ({r.stdout.strip()}){RESET}"
         else:
@@ -83,7 +83,7 @@ def manage_visualization():
     # Check CosmosGL companion dashboard — systemd-managed (cosmos-dashboard.service), not
     # started/stopped from here. Status shown for visibility only.
     cosmos_svc = subprocess.run(
-        ["systemctl", "is-active", "cosmos-dashboard"], capture_output=True, text=True
+        ["systemctl", "is-active", "cosmos-dashboard"], capture_output=True, text=True, check=False
     ).stdout.strip()
     if cosmos_svc == "active":
         cosmos_status = f"{NEON_GREEN}ACTIVE (systemd: cosmos-dashboard, Port 8686){RESET}"
@@ -109,7 +109,7 @@ def manage_visualization():
         # Start Neo4j
         try:
             os.chdir("neo4j_viz")
-            subprocess.run(["docker", "compose", "up", "-d"])
+            subprocess.run(["docker", "compose", "up", "-d"], check=False)
             os.chdir("..")
         except Exception as e:
             print(f"  ❌ Error starting Neo4j: {e}")
@@ -129,14 +129,14 @@ def manage_visualization():
         # Stop Neo4j
         try:
             os.chdir("neo4j_viz")
-            subprocess.run(["docker", "compose", "down"])
+            subprocess.run(["docker", "compose", "down"], check=False)
             os.chdir("..")
         except Exception as e:
             print(f"  ❌ Error stopping Neo4j: {e}")
             os.chdir("..")
         # Stop web server
         try:
-            subprocess.run("pkill -f 'neo4j_viz/server.py'", shell=True)
+            subprocess.run("pkill -f 'neo4j_viz/server.py'", shell=True, check=False)
             print("  🛑 Stopped Dashboard Web Server process.")
         except Exception:
             pass
@@ -147,18 +147,18 @@ def manage_visualization():
         # Stop first
         try:
             os.chdir("neo4j_viz")
-            subprocess.run(["docker", "compose", "down"])
+            subprocess.run(["docker", "compose", "down"], check=False)
             os.chdir("..")
         except Exception:
             os.chdir("..")
         try:
-            subprocess.run("pkill -f 'neo4j_viz/server.py'", shell=True)
+            subprocess.run("pkill -f 'neo4j_viz/server.py'", shell=True, check=False)
         except Exception:
             pass
         # Start
         try:
             os.chdir("neo4j_viz")
-            subprocess.run(["docker", "compose", "up", "-d"])
+            subprocess.run(["docker", "compose", "up", "-d"], check=False)
             os.chdir("..")
         except Exception:
             os.chdir("..")
@@ -169,7 +169,7 @@ def manage_visualization():
     elif action == 4:
         print("\n  🔄 Creating Native Database Snapshot...")
         try:
-            subprocess.run(["bash", "snapshot_db.sh"])
+            subprocess.run(["bash", "snapshot_db.sh"], check=False)
         except Exception as e:
             print(f"  ❌ Error running snapshot script: {e}")
         input("\n  Press Enter to continue...")
@@ -215,7 +215,7 @@ def sync_graph_db():
     print()
     
     try:
-        subprocess.run([sys.executable, "neo4j_viz/neo4j_importer.py"])
+        subprocess.run([sys.executable, "neo4j_viz/neo4j_importer.py"], check=False)
     except Exception as e:
         print(f"\n  ❌ Sync failed: {e}")
         

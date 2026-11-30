@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-import os
-import time
 import json
+import os
 import subprocess
-import urllib.request
+import time
 import urllib.error
+import urllib.request
 
 # ANSI Color Codes for premium terminal output
 NEON_GREEN = "\033[38;2;0;255;65m"
@@ -26,7 +26,7 @@ def get_gpu_telemetry():
         "--format=csv,noheader,nounits"
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
         if res.returncode != 0:
             return None
         gpus = []
@@ -112,7 +112,7 @@ def get_ollama_models():
 
 def draw_bar(percentage, length=20):
     """Draws a visual progress bar representing resource utilization."""
-    filled = int(round(length * (percentage / 100.0)))
+    filled = round(length * (percentage / 100.0))
     bar = "█" * filled + "░" * (length - filled)
     return bar
 
@@ -140,7 +140,10 @@ def main():
     if args.output:
         out_path = os.path.abspath(args.output)
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        out_file = open(out_path, "a", encoding="utf-8")
+        # Long-lived handle spanning the whole monitoring loop below, explicitly
+        # closed in that loop's `finally` — a `with` block would mean wrapping
+        # ~120 unrelated lines rather than a real resource leak.
+        out_file = open(out_path, "a", encoding="utf-8")  # noqa: SIM115
         print(f"Logging telemetry to: {out_path}")
         time.sleep(1)
 

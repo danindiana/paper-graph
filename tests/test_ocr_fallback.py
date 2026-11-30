@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import ocr_fallback as ocr  # noqa: E402
+import ocr_fallback as ocr
 
 fitz = pytest.importorskip("fitz")  # pymupdf is a hard dependency
 

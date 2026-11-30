@@ -1,8 +1,9 @@
 import sys
 import time
-import neo4j
+
 import cudf
 import cugraph
+import neo4j
 import pandas as pd
 
 url = "bolt://localhost:7687"

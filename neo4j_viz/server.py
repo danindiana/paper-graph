@@ -5,8 +5,8 @@
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import os
-import sys
 import socket
+import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,7 +19,6 @@ DASHBOARD_DIR = os.path.dirname(os.path.abspath(__file__))
 
 class DashboardHandler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
-        global DB_PATH
         # Strip query parameters and hash fragments
         path = path.split('?', 1)[0]
         path = path.split('#', 1)[0]
@@ -71,10 +70,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         # Intercept /api/sync to trigger Neo4j import
         if path == "/api/sync":
-            import subprocess
             import json
+            import subprocess
             try:
-                subprocess.run([sys.executable, "neo4j_importer.py", str(DB_PATH)], cwd=DASHBOARD_DIR)
+                subprocess.run([sys.executable, "neo4j_importer.py", str(DB_PATH)], cwd=DASHBOARD_DIR, check=False)
                 self.send_response(200)
                 self.send_header('Content-type', 'application/json')
                 self.end_headers()

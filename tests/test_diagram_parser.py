@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 pytest.importorskip("fitz")          # paper_processor imports pymupdf at module load
 pytest.importorskip("requests")
 
-import paper_processor as pp  # noqa: E402
+import paper_processor as pp
 
 
 # ════════════════════════════════════════════════════════════════════════════
