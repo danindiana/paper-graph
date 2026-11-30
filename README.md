@@ -30,6 +30,34 @@ This repository includes a specialized **VRAM Concurrent Resident Fork** and a s
 
 ---
 
+## `paper-wizard` — the Rust TUI
+
+Built automatically by `install.sh`/`setup_paper_processor.sh` (or manually: `cargo build --release --manifest-path wizard/Cargo.toml`), `paper-wizard` is an 8-tab Ratatui dashboard over the whole pipeline and its surrounding infrastructure: live GPU/Ollama/Neo4j environment probes, a recursive corpus scan with a progress bar, a form-driven config editor, a scrolling live log, Neo4j node/edge counts and disk usage, listening-port/service visibility, Docker container status, and full multi-instance process control (stop/force-kill/pause/resume/restart — including pipelines started outside the TUI itself, e.g. via `nohup`).
+
+| Overview | Scan |
+|---|---|
+| ![paper-wizard Overview tab](docs/screenshots/wizard-overview.png) | ![paper-wizard Scan tab](docs/screenshots/wizard-scan.png) |
+
+| Config | Run |
+|---|---|
+| ![paper-wizard Config tab](docs/screenshots/wizard-config.png) | ![paper-wizard Run tab](docs/screenshots/wizard-run.png) |
+
+| Graphs | Networking |
+|---|---|
+| ![paper-wizard Graphs tab](docs/screenshots/wizard-graphs.png) | ![paper-wizard Networking tab](docs/screenshots/wizard-networking.png) |
+
+| Docker | Help |
+|---|---|
+| ![paper-wizard Docker tab](docs/screenshots/wizard-docker.png) | ![paper-wizard Help tab](docs/screenshots/wizard-help.png) |
+
+* **Overview / Scan / Config / Run**: environment health checks, a recursive corpus scan with progress, a form-driven config editor, and a live log for the run itself.
+* **Graphs**: every Neo4j container detected on the host — node/edge counts (via Neo4j's HTTP Cypher endpoint), data size/location — plus this project's own SQLite data size, disk usage, and CosmosGL's systemd/port status.
+* **Networking**: every project-relevant port's live bind state (via `sudo ss -tlnp`), including ports that are documented but not currently listening, and any other listening port not in the known list.
+* **Docker**: every container on the host, running or stopped, live from `docker ps -a`.
+* **Run tab process control**: select any detected pipeline instance — this TUI's own launch, or one started externally — with `←`/`→`, then **stop** (`S`, graceful `SIGTERM` escalating to `SIGKILL`), **force-kill** (`X`), **pause**/**resume** (`P`/`R`, raw `SIGSTOP`/`SIGCONT`), **restart** (`Enter`, graceful stop then relaunch using the Run tab's current Config), or jump straight to editing `papers_dir` (`D`).
+
+---
+
 ## Technical Features
 
 * **`paper_processor.py` (Main)**: Sequential single-instance processing.
@@ -146,20 +174,7 @@ To configure your run options, pick papers, choose models, and run:
 
 ![Quickstart Flowchart](docs/diagrams/explainer/howto_quickstart.svg)
 
-### 5. `paper-wizard` — the Rust TUI
-Built automatically by `install.sh`/`setup_paper_processor.sh` (or manually: `cargo build --release --manifest-path wizard/Cargo.toml`), `paper-wizard` is a five-tab Ratatui dashboard over the same pipeline — live GPU/Ollama/Neo4j environment probes, a recursive corpus scan with a progress bar, a form-driven config editor, and a scrolling live log for the run itself:
-
-| Overview | Scan |
-|---|---|
-| ![paper-wizard Overview tab](docs/screenshots/wizard-overview.png) | ![paper-wizard Scan tab](docs/screenshots/wizard-scan.png) |
-
-| Config | Run |
-|---|---|
-| ![paper-wizard Config tab](docs/screenshots/wizard-config.png) | ![paper-wizard Run tab](docs/screenshots/wizard-run.png) |
-
-![paper-wizard Help tab](docs/screenshots/wizard-help.png)
-
-### 6. Running the Telemetry Monitor
+### 5. Running the Telemetry Monitor
 To check GPU core load, temperature, power, and Ollama VRAM allocations in real-time:
 ```bash
 python3 docs/sessions/2026-06-04T14-03-40_gpu_telemetry/telemetry_monitor.py
